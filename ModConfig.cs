@@ -1,0 +1,59 @@
+using BepInEx.Configuration;
+using UnityEngine;
+
+namespace DiceomancerGamepad
+{
+    public static class ModConfig
+    {
+        public static ConfigEntry<bool> EnableGamepad { get; private set; }
+        public static ConfigEntry<bool> ShowButtonPrompts { get; private set; }
+        public static ConfigEntry<float> StickDeadzone { get; private set; }
+        public static ConfigEntry<float> VirtualCursorSpeed { get; private set; }
+        public static ConfigEntry<float> RepeatInitialDelay { get; private set; }
+        public static ConfigEntry<float> RepeatInterval { get; private set; }
+        public static ConfigEntry<bool> RequireHoldToEndTurn { get; private set; }
+
+        public static ConfigEntry<bool> EnableQuickSL { get; private set; }
+        public static ConfigEntry<KeyCode> QuickSLKeyboardKey { get; private set; }
+        public static ConfigEntry<KeyCode> QuickSLMapKeyboardKey { get; private set; }
+        public static ConfigEntry<float> QuickSLGamepadHoldSeconds { get; private set; }
+        public static ConfigEntry<bool> BypassSaveLoadCurse { get; private set; }
+
+        public static ConfigEntry<bool> EnableBackgroundMute { get; private set; }
+        public static ConfigEntry<bool> DisableBackgroundParallax { get; private set; }
+
+        public static void Bind(ConfigFile config)
+        {
+            EnableGamepad = config.Bind("Gamepad", "EnableGamepad", true,
+                "启用 Xbox 手柄支持");
+            ShowButtonPrompts = config.Bind("Gamepad", "ShowButtonPrompts", true,
+                "显示底部与焦点处的 Xbox 按键图标提示");
+            StickDeadzone = config.Bind("Gamepad", "StickDeadzone", 0.32f,
+                "摇杆死区 (0.1 ~ 0.6)");
+            VirtualCursorSpeed = config.Bind("Gamepad", "VirtualCursorSpeed", 1050f,
+                "右摇杆虚拟指针移动速度 (像素/秒)");
+            RepeatInitialDelay = config.Bind("Gamepad", "RepeatInitialDelay", 0.30f,
+                "长按方向键/摇杆首次连发延迟 (秒)");
+            RepeatInterval = config.Bind("Gamepad", "RepeatInterval", 0.11f,
+                "长按方向键/摇杆连发间隔 (秒)");
+            RequireHoldToEndTurn = config.Bind("Gamepad", "RequireHoldToEndTurn", false,
+                "结束回合 (RT) 是否需要短按 0.35s 以防误触");
+
+            EnableQuickSL = config.Bind("QuickSL", "EnableQuickSL", true,
+                "启用快捷 SL (重开本场: F9 / LB+RB+View；重选地图节点: F8)");
+            QuickSLKeyboardKey = config.Bind("QuickSL", "QuickSLKeyboardKey", KeyCode.F9,
+                "键盘「快速 SL 重开本场」热键 (默认 F9)");
+            QuickSLMapKeyboardKey = config.Bind("QuickSL", "QuickSLMapKeyboardKey", KeyCode.F8,
+                "键盘「SL 并返回地图重选节点」热键 (默认 F8)");
+            QuickSLGamepadHoldSeconds = config.Bind("QuickSL", "QuickSLGamepadHoldSeconds", 0.55f,
+                "手柄长按 LB+RB+View 触发 SL 所需时间 (秒)");
+            BypassSaveLoadCurse = config.Bind("QuickSL", "BypassSaveLoadCurse", false,
+                "高难度下读档时是否跳过官方 SL 诅咒惩罚卡 (默认 false 保持原版规则)");
+
+            EnableBackgroundMute = config.Bind("Audio", "EnableBackgroundMute", true,
+                "游戏窗口切到后台失去焦点时自动静音 (含 FMOD 与 Unity 音频)");
+            DisableBackgroundParallax = config.Bind("Visual", "DisableBackgroundParallax", true,
+                "关闭背景与敌人随鼠标/指针产生的视差飘移晃动，让画面保持稳定");
+        }
+    }
+}
