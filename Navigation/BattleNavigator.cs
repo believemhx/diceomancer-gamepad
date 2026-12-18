@@ -136,6 +136,12 @@ namespace DiceomancerGamepad.Navigation
             _handIndex = Mathf.Clamp(_handIndex, 0, hand.Count - 1);
 
             CardBase focusedCard = hand[_handIndex];
+            if (focusedCard == null)
+            {
+                PromptHUD.Instance?.HideFocusFrame();
+                PromptHUD.Instance?.HideCardTopPrompts();
+                return;
+            }
             if (_lastVisualCard != focusedCard || _lastVisualHandCount != hand.Count)
             {
                 _lastVisualCard = focusedCard;

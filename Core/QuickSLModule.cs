@@ -267,16 +267,11 @@ namespace DiceomancerGamepad.Core
                     PauseMenu.Instance.Resume();
                 }
 
-                if (RollNumberManager.Instance != null && RollNumberManager.Instance.isInChoosingNumberMode)
-                {
-                    RollNumberManager.Instance.LeaveChooseRNumberWithoutDoingAnything();
-                }
-
-                if (PickCardManager.Instance != null && PickCardManager.Instance.GetPickCardMode())
-                {
-                    PickCardManager.Instance.LeavePickCardMode();
-                }
-
+                // IMPORTANT: Do NOT call LeaveChooseRNumberWithoutDoingAnything() or LeavePickCardMode()
+                // right before LoadSceneAsync — resolving those UniTasks wakes up PlayerCommandHandler's
+                // ExecuteNewSubCommand() continuation right as _executingSubCommand is cleared and the scene unloads!
+                // Letting SceneManager.LoadSceneAsync("Scenes/Main") destroy the old scene cleanly abandons them.
+                GamepadTooltipHelper.ClearOnPageTransition();
                 DOTween.KillAll();
                 ReflectionHelpers.ResetPlayerCommandHandler();
                 SystemManager.Instance.SetModeToContinue();

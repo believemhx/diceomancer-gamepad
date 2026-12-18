@@ -43,6 +43,7 @@ namespace DiceomancerGamepad.Navigation
         private bool _wasLBHeld;
         private bool _lbRelicSelecting;
         private RelicHolder _lbRelicFocus;
+        private float _lastErrorLogTime = -10f;
 
         private void Awake()
         {
@@ -51,6 +52,22 @@ namespace DiceomancerGamepad.Navigation
         }
 
         private void Update()
+        {
+            try
+            {
+                UpdateInternal();
+            }
+            catch (System.Exception ex)
+            {
+                if (Time.unscaledTime - _lastErrorLogTime > 3f)
+                {
+                    _lastErrorLogTime = Time.unscaledTime;
+                    Plugin.Log?.LogError($"GamepadCoordinator.Update caught exception: {ex}");
+                }
+            }
+        }
+
+        private void UpdateInternal()
         {
             if (!ModConfig.EnableGamepad.Value)
             {

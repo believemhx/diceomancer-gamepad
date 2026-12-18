@@ -185,8 +185,12 @@ namespace DiceomancerGamepad.Navigation
             // A: Confirm & alter focused RNumber
             if (input.ADown && _focusedNumber != null && validNumbers.Contains(_focusedNumber))
             {
+                RNumber chosen = _focusedNumber;
+                _focusedNumber = null;
+                _pulledHandIndex = -1;
+                PromptHUD.Instance?.HideFocusFrame();
                 PromptHUD.Instance?.HideModeHintBanner();
-                ReflectionHelpers.SubmitRnmSelection(rnm, _focusedNumber);
+                ReflectionHelpers.SubmitRnmSelection(rnm, chosen);
                 return;
             }
 
@@ -226,7 +230,7 @@ namespace DiceomancerGamepad.Navigation
             {
                 CardSelector.Instance.ReleaseHighlightCard();
             }
-            if (cm != null)
+            if (cm != null && cm.cardHand != null)
             {
                 foreach (var c in cm.cardHand)
                 {
@@ -254,6 +258,7 @@ namespace DiceomancerGamepad.Navigation
             _handBrowseIdx = Mathf.Clamp(_handBrowseIdx, 0, hand.Count - 1);
 
             CardBase card = hand[_handBrowseIdx];
+            if (card == null) return;
             if (_lastHandBrowseVisual != card)
             {
                 _lastHandBrowseVisual = card;

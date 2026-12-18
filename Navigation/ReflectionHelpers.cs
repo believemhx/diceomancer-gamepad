@@ -192,6 +192,9 @@ namespace DiceomancerGamepad.Navigation
         {
             if (mgr == null || RnmHighlight == null) return;
             var prev = GetRnmHighlighted(mgr);
+            if (prev.has && prev.num == rNumber) return;
+            if (!prev.has && rNumber == null) return;
+
             if (prev.has && prev.num != null && prev.num != rNumber)
             {
                 prev.num.UnSetHighLight();

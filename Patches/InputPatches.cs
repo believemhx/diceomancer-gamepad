@@ -36,6 +36,13 @@ namespace DiceomancerGamepad.Patches
         }
 
         [HarmonyPrefix]
+        [HarmonyPatch(typeof(LogManager), nameof(LogManager.AddLogByCommandEnd))]
+        private static bool LogManager_AddLogByCommandEnd_Prefix(ICommand __0)
+        {
+            return __0 != null;
+        }
+
+        [HarmonyPrefix]
         [HarmonyPatch(typeof(CardSelector), "OnMouseOver")]
         private static bool CardSelector_OnMouseOver_Prefix()
         {
@@ -214,7 +221,11 @@ namespace DiceomancerGamepad.Patches
         [HarmonyPatch(typeof(BackGroundBase), "Update")]
         private static bool BackGroundBase_Update_Prefix(BackGroundBase __instance)
         {
-            if (!ModConfig.DisableBackgroundParallax.Value) return true;
+            if (!ModConfig.DisableBackgroundParallax.Value || __instance == null) return true;
+            if (BgOffsetForTurn == null || BgMouPos == null || BgOffset == null || BgFrontMulti == null || BgMidMulti == null || BgFarMulti == null)
+            {
+                return true;
+            }
 
             // Lock parallax mouse anchor to screen center (0.5, 0.5) so background & enemies stay rock-steady,
             // while still preserving intentional enemy-turn camera offset (_offsetForTurn).
