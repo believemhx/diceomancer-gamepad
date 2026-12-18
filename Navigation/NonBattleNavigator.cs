@@ -51,6 +51,7 @@ namespace DiceomancerGamepad.Navigation
 
         public void Reset()
         {
+            GamepadTooltipHelper.Clear();
             _focusedStoreItem = null;
             _focusedSelectable = null;
         }
@@ -253,7 +254,7 @@ namespace DiceomancerGamepad.Navigation
 
                     CardBase card = cards[_lootIdx];
                     PromptHUD.Instance?.ShowFocusAtWorldPoint(card.transform.position, new Vector2(205f, 285f), XboxIcon.A);
-                    card.GetTooltipTrigger()?.SendShowToolTipRequest();
+                    GamepadTooltipHelper.Focus(card.GetTooltipTrigger());
 
                     PromptHUD.Instance?.SetPrompts(
                         new PromptEntry(XboxIcon.DPadLR, "选卡牌"),
@@ -264,6 +265,7 @@ namespace DiceomancerGamepad.Navigation
 
                     if (input.ADown)
                     {
+                        GamepadTooltipHelper.ClearAllUnlocked();
                         AudioManager.Instance?.PlaySFXOnce("CardUISelected");
                         ReflectionHelpers.CardBaseTakeLoot(card);
                         _lootIdx = 0;
@@ -273,6 +275,7 @@ namespace DiceomancerGamepad.Navigation
 
                 if (input.BDown)
                 {
+                    GamepadTooltipHelper.ClearAllUnlocked();
                     lm.BackFromOptionButtonClicked();
                     _lootIdx = 0;
                 }
@@ -294,7 +297,7 @@ namespace DiceomancerGamepad.Navigation
 
                     LootRelicOption opt = relics[_lootIdx];
                     PromptHUD.Instance?.ShowFocusAtWorldPoint(opt.transform.position, new Vector2(240f, 240f), XboxIcon.A);
-                    opt.relicHolder.GetTooltipTrigger()?.SendShowToolTipRequest();
+                    GamepadTooltipHelper.Focus(opt.relicHolder.GetTooltipTrigger());
 
                     PromptHUD.Instance?.SetPrompts(
                         new PromptEntry(XboxIcon.DPadLR, "选遗物"),
@@ -305,6 +308,7 @@ namespace DiceomancerGamepad.Navigation
 
                     if (input.ADown)
                     {
+                        GamepadTooltipHelper.ClearAllUnlocked();
                         AudioManager.Instance?.PlaySFXOnce("UIButtonClick");
                         opt.relicHolder.LootRelicBase();
                         _lootIdx = 0;
@@ -314,6 +318,7 @@ namespace DiceomancerGamepad.Navigation
 
                 if (input.BDown)
                 {
+                    GamepadTooltipHelper.ClearAllUnlocked();
                     lm.BackFromOptionButtonClicked();
                     _lootIdx = 0;
                 }
@@ -385,6 +390,7 @@ namespace DiceomancerGamepad.Navigation
 
             if (input.BDown)
             {
+                GamepadTooltipHelper.ClearAllUnlocked();
                 sm.LeaveStore();
                 return;
             }
@@ -392,6 +398,7 @@ namespace DiceomancerGamepad.Navigation
             var entries = BuildStoreEntries(sm);
             if (entries.Count == 0)
             {
+                GamepadTooltipHelper.Clear();
                 PromptHUD.Instance?.HideFocusFrame();
                 PromptHUD.Instance?.SetPrompts(
                     new PromptEntry(XboxIcon.B, "离开商店"),
@@ -422,10 +429,14 @@ namespace DiceomancerGamepad.Navigation
             if (_focusedStoreItem != null)
             {
                 PromptHUD.Instance?.ShowFocusAtWorldPoint(_focusedStoreItem.WorldPos, _focusedStoreItem.FrameSize, XboxIcon.A);
-                _focusedStoreItem.OnHover?.Invoke();
+                if (_focusedStoreItem.OnHover != null)
+                    _focusedStoreItem.OnHover.Invoke();
+                else
+                    GamepadTooltipHelper.Clear();
 
                 if (input.ADown)
                 {
+                    GamepadTooltipHelper.ClearAllUnlocked();
                     _focusedStoreItem.OnSelect?.Invoke();
                 }
             }
@@ -465,7 +476,7 @@ namespace DiceomancerGamepad.Navigation
                             Target = card.gameObject,
                             WorldPos = card.transform.position,
                             FrameSize = new Vector2(185f, 255f),
-                            OnHover = () => card.GetTooltipTrigger()?.SendShowToolTipRequest(),
+                            OnHover = () => GamepadTooltipHelper.Focus(card.GetTooltipTrigger()),
                             OnSelect = () => ReflectionHelpers.CardBaseBuyFromStore(card)
                         });
                     }
@@ -484,7 +495,7 @@ namespace DiceomancerGamepad.Navigation
                             Target = relic.gameObject,
                             WorldPos = relic.transform.position,
                             FrameSize = new Vector2(105f, 105f),
-                            OnHover = () => relic.GetTooltipTrigger()?.SendShowToolTipRequest(),
+                            OnHover = () => GamepadTooltipHelper.Focus(relic.GetTooltipTrigger()),
                             OnSelect = () => ReflectionHelpers.RelicTryBuy(relic)
                         });
                     }
@@ -602,7 +613,7 @@ namespace DiceomancerGamepad.Navigation
 
             StoryChoiceButton current = choices[_storyIdx];
             ShowFocusOnTransform(current.transform, new Vector2(560f, 78f), XboxIcon.A);
-            current.GetTooltipTrigger()?.SendShowToolTipRequest();
+            GamepadTooltipHelper.Focus(current.GetTooltipTrigger());
 
             PromptHUD.Instance?.SetPrompts(
                 new PromptEntry(XboxIcon.DPadUD, "切换选项"),
@@ -612,6 +623,7 @@ namespace DiceomancerGamepad.Navigation
 
             if (input.ADown)
             {
+                GamepadTooltipHelper.ClearAllUnlocked();
                 current.button.onClick.Invoke();
                 _storyIdx = 0;
             }

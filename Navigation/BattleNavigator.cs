@@ -50,6 +50,7 @@ namespace DiceomancerGamepad.Navigation
         public void Reset()
         {
             CancelTargeting();
+            GamepadTooltipHelper.Clear();
             _subMode = SubMode.Hand;
             _lastVisualCard = null;
             _lastVisualHandCount = -1;
@@ -72,6 +73,7 @@ namespace DiceomancerGamepad.Navigation
             if (busy || cs.GetSelectorState() != CardSelector.CardSelectorState.Idle)
             {
                 if (_subMode == SubMode.TargetEnemy) CancelTargeting();
+                GamepadTooltipHelper.Clear();
                 _lastVisualCard = null;
                 _lastVisualHandCount = -1;
                 PromptHUD.Instance?.HideFocusFrame();
@@ -326,12 +328,14 @@ namespace DiceomancerGamepad.Navigation
             var rm = RelicManager.Instance;
             if (rm == null || rm.activatedRelics.Count == 0)
             {
+                GamepadTooltipHelper.Clear();
                 _subMode = SubMode.Hand;
                 return;
             }
 
             if (input.BDown || input.NavPulse.y < 0)
             {
+                GamepadTooltipHelper.Clear();
                 _subMode = SubMode.Hand;
                 _lastVisualCard = null;
                 return;
@@ -346,12 +350,13 @@ namespace DiceomancerGamepad.Navigation
             RelicHolder relic = rm.activatedRelics[_relicIndex];
             if (relic == null)
             {
+                GamepadTooltipHelper.Clear();
                 _subMode = SubMode.Hand;
                 return;
             }
 
             PromptHUD.Instance?.ShowFocusAtWorldPoint(relic.transform.position, new Vector2(96f, 96f), XboxIcon.A);
-            relic.GetTooltipTrigger()?.SendShowToolTipRequest();
+            GamepadTooltipHelper.Focus(relic.GetTooltipTrigger());
 
             bool canUse = ReflectionHelpers.RelicCanBeActive(relic);
             PromptHUD.Instance?.SetPrompts(
@@ -364,6 +369,7 @@ namespace DiceomancerGamepad.Navigation
             {
                 if (canUse)
                 {
+                    GamepadTooltipHelper.Clear();
                     ReflectionHelpers.RelicTryActivate(relic);
                     _subMode = SubMode.Hand;
                 }

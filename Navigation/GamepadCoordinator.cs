@@ -91,6 +91,7 @@ namespace DiceomancerGamepad.Navigation
             // Mod Settings UI takes top priority when open
             if (ModSettingsMenu.Instance != null && ModSettingsMenu.Instance.IsOpen)
             {
+                GamepadTooltipHelper.Clear();
                 PromptHUD.Instance?.HideLBFunctionOverlay();
                 PromptHUD.Instance?.HideModeHintBanner();
                 PromptHUD.Instance?.HideCardTopPrompts();
@@ -149,6 +150,7 @@ namespace DiceomancerGamepad.Navigation
             // Priority 1: Pause Menu
             if (PauseMenu.Instance != null && PauseMenu.Instance.isPauseMenuShowing)
             {
+                GamepadTooltipHelper.Clear();
                 PromptHUD.Instance?.HideCardTopPrompts();
                 PromptHUD.Instance?.ResetInlineBadges();
                 _nonBattleNav.UpdatePauseMenu(_input);
@@ -194,6 +196,7 @@ namespace DiceomancerGamepad.Navigation
             // Priority 4: Roll / Alter Number Mode (Diceomancer signature mechanic!)
             if (RollNumberManager.Instance != null && RollNumberManager.Instance.isInChoosingNumberMode)
             {
+                GamepadTooltipHelper.Clear();
                 PromptHUD.Instance?.ResetInlineBadges();
                 _rollNumberNav.Update(_input, dt);
                 return;
@@ -203,11 +206,11 @@ namespace DiceomancerGamepad.Navigation
             // Priority 5: Pick Card Mode (discard/upgrade/remove/tutor)
             if (inPickCard)
             {
-                PromptHUD.Instance?.HideCardTopPrompts();
                 PromptHUD.Instance?.ResetInlineBadges();
                 _pickCardNav.Update(_input, dt);
                 return;
             }
+            _pickCardNav.Reset();
 
             // Priority 6: UIManager Overlay States (ShowCards / Map / Book / Tutorial)
             var uiState = UIManager.Instance != null ? UIManager.Instance.GetUIShowingMenuState() : UIShowingMenuState.NoUIShowing;
@@ -563,6 +566,7 @@ namespace DiceomancerGamepad.Navigation
                 return true;
             }
 
+            GamepadTooltipHelper.Clear();
             PromptHUD.Instance?.HideFocusFrame();
             PromptHUD.Instance?.ResetInlineBadges();
             PromptHUD.Instance?.SetVirtualCursorVisible(true, Input.mousePosition);
@@ -600,6 +604,9 @@ namespace DiceomancerGamepad.Navigation
                     VirtualCursorModule.Instance?.SetVirtualCursorActive(false);
                     _battleNav.Reset();
                     _rollNumberNav.Reset();
+                    _pickCardNav.Reset();
+                    _nonBattleNav.Reset();
+                    GamepadTooltipHelper.ClearAllUnlocked();
                     PromptHUD.Instance?.SetPromptsVisible(false);
                 }
             }
