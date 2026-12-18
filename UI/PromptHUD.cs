@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -40,12 +41,14 @@ namespace DiceomancerGamepad.UI
         private PromptEntry[] _lastLBPrompts = System.Array.Empty<PromptEntry>();
         private bool _lbOverlayOpen;
 
-        // 1b. Contextual Mode Hint Banner (e.g. RollNumberMode middle-upper empty space)
+        // 1b. Contextual Mode Hint Banner (parchment ribbon anchored cleanly above Mana bar in battle!)
         private CanvasGroup _modeHintGroup;
         private RectTransform _modeHintContainer;
         private readonly List<GameObject> _modeHintItems = new List<GameObject>();
         private PromptEntry[] _lastModeHintPrompts = System.Array.Empty<PromptEntry>();
         private bool _modeHintOpen;
+        private Vector2 _modeHintTargetPos;
+        private bool _modeHintHasPos;
 
         // 2. Tiny subtle [LB] 功能键 hint badge in top-right corner (never blocks cards!)
         private CanvasGroup _cornerHintGroup;
@@ -138,9 +141,13 @@ namespace DiceomancerGamepad.UI
             rect.anchoredPosition = new Vector2(0f, -86f);
 
             var bg = barGo.AddComponent<Image>();
-            bg.sprite = XboxIconFactory.GetPillBgSprite();
+            bg.sprite = VanillaArtFactory.GetVanillaPromptRibbonSprite();
             bg.type = Image.Type.Sliced;
             bg.raycastTarget = false;
+
+            var shadow = barGo.AddComponent<Shadow>();
+            shadow.effectColor = new Color(0.10f, 0.05f, 0.02f, 0.45f);
+            shadow.effectDistance = new Vector2(0f, -4f);
 
             _lbOverlayGroup = barGo.AddComponent<CanvasGroup>();
             _lbOverlayGroup.blocksRaycasts = false;
@@ -168,16 +175,19 @@ namespace DiceomancerGamepad.UI
             var barGo = new GameObject("ModeHintBanner");
             barGo.transform.SetParent(parent, false);
             var rect = barGo.AddComponent<RectTransform>();
-            rect.anchorMin = new Vector2(0.5f, 1f);
-            rect.anchorMax = new Vector2(0.5f, 1f);
-            rect.pivot = new Vector2(0.5f, 1f);
-            rect.anchoredPosition = new Vector2(0f, -138f);
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.zero;
+            rect.pivot = new Vector2(0.5f, 0f);
+            rect.anchoredPosition = new Vector2(960f, 160f);
 
             var bg = barGo.AddComponent<Image>();
-            bg.sprite = XboxIconFactory.GetPillBgSprite();
+            bg.sprite = VanillaArtFactory.GetVanillaPromptRibbonSprite();
             bg.type = Image.Type.Sliced;
-            bg.color = new Color(1f, 1f, 1f, 0.88f);
             bg.raycastTarget = false;
+
+            var shadow = barGo.AddComponent<Shadow>();
+            shadow.effectColor = new Color(0.10f, 0.05f, 0.02f, 0.48f);
+            shadow.effectDistance = new Vector2(0f, -4f);
 
             _modeHintGroup = barGo.AddComponent<CanvasGroup>();
             _modeHintGroup.blocksRaycasts = false;
@@ -185,8 +195,8 @@ namespace DiceomancerGamepad.UI
             _modeHintGroup.alpha = 0f;
 
             var layout = barGo.AddComponent<HorizontalLayoutGroup>();
-            layout.padding = new RectOffset(20, 20, 8, 8);
-            layout.spacing = 18f;
+            layout.padding = new RectOffset(22, 22, 10, 10);
+            layout.spacing = 14f;
             layout.childAlignment = TextAnchor.MiddleCenter;
             layout.childControlWidth = true;
             layout.childControlHeight = true;
@@ -211,10 +221,14 @@ namespace DiceomancerGamepad.UI
             rect.anchoredPosition = new Vector2(-18f, -16f);
 
             var bg = go.AddComponent<Image>();
-            bg.sprite = XboxIconFactory.GetPillBgSprite();
+            bg.sprite = VanillaArtFactory.GetVanillaPromptRibbonSprite();
             bg.type = Image.Type.Sliced;
-            bg.color = new Color(1f, 1f, 1f, 0.78f);
+            bg.color = new Color(1f, 1f, 1f, 0.92f);
             bg.raycastTarget = false;
+
+            var shadow = go.AddComponent<Shadow>();
+            shadow.effectColor = new Color(0.10f, 0.05f, 0.02f, 0.35f);
+            shadow.effectDistance = new Vector2(0f, -3f);
 
             _cornerHintGroup = go.AddComponent<CanvasGroup>();
             _cornerHintGroup.blocksRaycasts = false;
@@ -222,7 +236,7 @@ namespace DiceomancerGamepad.UI
             _cornerHintGroup.alpha = 0f;
 
             var h = go.AddComponent<HorizontalLayoutGroup>();
-            h.padding = new RectOffset(12, 14, 5, 5);
+            h.padding = new RectOffset(14, 16, 6, 6);
             h.spacing = 7f;
             h.childAlignment = TextAnchor.MiddleCenter;
             h.childControlWidth = true;
@@ -250,7 +264,7 @@ namespace DiceomancerGamepad.UI
             txt.fontSize = 17;
             txt.fontStyle = FontStyle.Bold;
             txt.text = "按住功能键";
-            txt.color = new Color(0.96f, 0.94f, 0.88f, 0.92f);
+            txt.color = VanillaArtFactory.InkDark;
             txt.alignment = TextAnchor.MiddleLeft;
             txt.raycastTarget = false;
         }
@@ -265,13 +279,17 @@ namespace DiceomancerGamepad.UI
             _cardTopPill.pivot = new Vector2(0.5f, 0f);
 
             var bg = go.AddComponent<Image>();
-            bg.sprite = XboxIconFactory.GetPillBgSprite();
+            bg.sprite = VanillaArtFactory.GetVanillaPromptRibbonSprite();
             bg.type = Image.Type.Sliced;
             bg.raycastTarget = false;
 
+            var shadow = go.AddComponent<Shadow>();
+            shadow.effectColor = new Color(0.10f, 0.05f, 0.02f, 0.42f);
+            shadow.effectDistance = new Vector2(0f, -3f);
+
             var layout = go.AddComponent<HorizontalLayoutGroup>();
-            layout.padding = new RectOffset(14, 14, 6, 6);
-            layout.spacing = 14f;
+            layout.padding = new RectOffset(16, 16, 8, 8);
+            layout.spacing = 12f;
             layout.childAlignment = TextAnchor.MiddleCenter;
             layout.childControlWidth = true;
             layout.childControlHeight = true;
@@ -500,11 +518,15 @@ namespace DiceomancerGamepad.UI
                 _lbOverlayGroup.alpha = Mathf.MoveTowards(_lbOverlayGroup.alpha, lbTarget, dt * 10f);
             }
 
-            // Contextual Mode Hint Banner fade (hidden while LB overlay is open)
+            // Contextual Mode Hint Banner fade & smooth position follow
             float modeHintTarget = (_promptsVisible && _modeHintOpen && !_lbOverlayOpen && ModConfig.ShowButtonPrompts.Value) ? 1f : 0f;
             if (Mathf.Abs(_modeHintGroup.alpha - modeHintTarget) > 0.001f)
             {
                 _modeHintGroup.alpha = Mathf.MoveTowards(_modeHintGroup.alpha, modeHintTarget, dt * 10f);
+            }
+            if (_modeHintOpen && _modeHintHasPos)
+            {
+                _modeHintContainer.anchoredPosition = Vector2.Lerp(_modeHintContainer.anchoredPosition, _modeHintTargetPos, Mathf.Clamp01(dt * 18f));
             }
 
             // Tiny top-right [LB] corner hint fade (visible in gamepad mode when LB overlay is closed)
@@ -583,19 +605,55 @@ namespace DiceomancerGamepad.UI
 
         public void ShowModeHintBanner(params PromptEntry[] entries)
         {
+            ShowModeHintBannerAtCanvasPos(new Vector2(_canvasRect.rect.width * 0.5f, 160f), entries);
+        }
+
+        public void ShowModeHintBannerAboveWorld(Vector3 worldTopPos, float verticalCanvasOffset, params PromptEntry[] entries)
+        {
+            Camera c = Camera.main;
+            if (c == null)
+            {
+                ShowModeHintBanner(entries);
+                return;
+            }
+            Vector3 sp = c.WorldToScreenPoint(worldTopPos);
+            if (sp.z < 0f)
+            {
+                ShowModeHintBanner(entries);
+                return;
+            }
+            Vector2 canvasPos = ScreenToCanvasPoint(new Vector2(sp.x, sp.y)) + new Vector2(0f, verticalCanvasOffset);
+            ShowModeHintBannerAtCanvasPos(canvasPos, entries);
+        }
+
+        private void ShowModeHintBannerAtCanvasPos(Vector2 canvasPos, PromptEntry[] entries)
+        {
+            bool wasOpen = _modeHintOpen;
             _modeHintOpen = entries != null && entries.Length > 0;
             if (!_modeHintOpen) return;
 
             if (!AreSamePrompts(_lastModeHintPrompts, entries))
             {
                 _lastModeHintPrompts = (PromptEntry[])entries.Clone();
-                RebuildPromptRow(_modeHintContainer, _modeHintItems, entries, 18, 24f);
+                RebuildPromptRow(_modeHintContainer, _modeHintItems, entries, 19, 25f);
             }
+
+            float halfW = Mathf.Max(180f, _modeHintContainer.rect.width * 0.5f + 16f);
+            canvasPos.x = Mathf.Clamp(canvasPos.x, halfW, _canvasRect.rect.width - halfW);
+            canvasPos.y = Mathf.Clamp(canvasPos.y, 60f, _canvasRect.rect.height - 90f);
+
+            _modeHintTargetPos = canvasPos;
+            if (!wasOpen || !_modeHintHasPos)
+            {
+                _modeHintContainer.anchoredPosition = canvasPos;
+            }
+            _modeHintHasPos = true;
         }
 
         public void HideModeHintBanner()
         {
             _modeHintOpen = false;
+            _modeHintHasPos = false;
         }
 
         /// <summary>
@@ -698,9 +756,43 @@ namespace DiceomancerGamepad.UI
             }
             pool.Clear();
 
-            Font font = ChineseFontHelper.GetUnityFont();
-            foreach (var entry in entries)
+            TMP_FontAsset tmpFont = ChineseFontHelper.GetTmpFont();
+            Font unityFont = ChineseFontHelper.GetUnityFont();
+
+            for (int i = 0; i < entries.Length; i++)
             {
+                // Add subtle warm dot divider between items for crisp readability
+                if (i > 0)
+                {
+                    var sepGo = new GameObject("Sep");
+                    sepGo.transform.SetParent(container, false);
+                    var sepLe = sepGo.AddComponent<LayoutElement>();
+                    sepLe.preferredWidth = 8f;
+                    sepLe.preferredHeight = iconSize;
+                    if (tmpFont != null)
+                    {
+                        var st = sepGo.AddComponent<TextMeshProUGUI>();
+                        st.font = tmpFont;
+                        st.fontSize = fontSize;
+                        st.text = "·";
+                        st.color = new Color(0.68f, 0.52f, 0.36f, 0.85f);
+                        st.alignment = TextAlignmentOptions.Center;
+                        st.raycastTarget = false;
+                    }
+                    else
+                    {
+                        var st = sepGo.AddComponent<Text>();
+                        st.font = unityFont;
+                        st.fontSize = fontSize;
+                        st.text = "·";
+                        st.color = new Color(0.68f, 0.52f, 0.36f, 0.85f);
+                        st.alignment = TextAnchor.MiddleCenter;
+                        st.raycastTarget = false;
+                    }
+                    pool.Add(sepGo);
+                }
+
+                var entry = entries[i];
                 var item = new GameObject("PromptItem");
                 item.transform.SetParent(container, false);
 
@@ -726,19 +818,29 @@ namespace DiceomancerGamepad.UI
 
                 var textGo = new GameObject("Label");
                 textGo.transform.SetParent(item.transform, false);
-                var txt = textGo.AddComponent<Text>();
-                txt.font = font;
-                txt.fontSize = fontSize;
-                txt.fontStyle = FontStyle.Bold;
-                txt.text = entry.Label;
-                txt.color = new Color(0.97f, 0.95f, 0.90f, 1f);
-                txt.alignment = TextAnchor.MiddleLeft;
-                txt.horizontalOverflow = HorizontalWrapMode.Overflow;
-                txt.raycastTarget = false;
-
-                var shadow = textGo.AddComponent<Shadow>();
-                shadow.effectColor = new Color(0f, 0f, 0f, 0.80f);
-                shadow.effectDistance = new Vector2(1f, -1f);
+                if (tmpFont != null)
+                {
+                    var tmp = textGo.AddComponent<TextMeshProUGUI>();
+                    tmp.font = tmpFont;
+                    tmp.fontSize = fontSize;
+                    tmp.text = entry.Label;
+                    tmp.color = VanillaArtFactory.InkDark;
+                    tmp.alignment = TextAlignmentOptions.MidlineLeft;
+                    tmp.textWrappingMode = TextWrappingModes.NoWrap;
+                    tmp.raycastTarget = false;
+                }
+                else
+                {
+                    var txt = textGo.AddComponent<Text>();
+                    txt.font = unityFont;
+                    txt.fontSize = fontSize;
+                    txt.fontStyle = FontStyle.Bold;
+                    txt.text = entry.Label;
+                    txt.color = VanillaArtFactory.InkDark;
+                    txt.alignment = TextAnchor.MiddleLeft;
+                    txt.horizontalOverflow = HorizontalWrapMode.Overflow;
+                    txt.raycastTarget = false;
+                }
 
                 pool.Add(item);
             }

@@ -155,10 +155,10 @@ namespace DiceomancerGamepad.Navigation
                 }
             }
 
-            // Clear contextual hint banner in upper-middle blank space
+            // Clear contextual parchment hint ribbon positioned cleanly ABOVE the Mana bar (费用槽) in battle!
             if (_pulledHandIndex >= 0)
             {
-                PromptHUD.Instance?.ShowModeHintBanner(
+                ShowHintAboveManaBar(inBattle,
                     new PromptEntry(XboxIcon.DPad, "选卡面数字"),
                     new PromptEntry(XboxIcon.A, "修改数字"),
                     new PromptEntry(XboxIcon.B, "收回手牌重选"),
@@ -167,7 +167,7 @@ namespace DiceomancerGamepad.Navigation
             }
             else if (hasHandCards)
             {
-                PromptHUD.Instance?.ShowModeHintBanner(
+                ShowHintAboveManaBar(inBattle,
                     new PromptEntry(XboxIcon.DPad, "选数字 / 按下选牌"),
                     new PromptEntry(XboxIcon.A, "修改数字"),
                     new PromptEntry(XboxIcon.B, "长按放弃(扣骰子)")
@@ -175,7 +175,7 @@ namespace DiceomancerGamepad.Navigation
             }
             else
             {
-                PromptHUD.Instance?.ShowModeHintBanner(
+                ShowHintAboveManaBar(inBattle,
                     new PromptEntry(XboxIcon.DPad, "切换数字"),
                     new PromptEntry(XboxIcon.A, "修改数字"),
                     new PromptEntry(XboxIcon.B, "长按放弃(扣骰子)")
@@ -267,7 +267,7 @@ namespace DiceomancerGamepad.Navigation
                 : card.transform.position + new Vector3(0f, 2.3f, 0f);
 
             PromptHUD.Instance?.ShowCardTopPrompts(topWorld, 14f, new PromptEntry(XboxIcon.A, "拉起修改数字"));
-            PromptHUD.Instance?.ShowModeHintBanner(
+            ShowHintAboveManaBar(true,
                 new PromptEntry(XboxIcon.DPadLR, "选择手牌"),
                 new PromptEntry(XboxIcon.A, "拉起改数"),
                 new PromptEntry(XboxIcon.DPadUD, "按上回场上数字"),
@@ -403,6 +403,21 @@ namespace DiceomancerGamepad.Navigation
                 if (valid.Contains(rn)) return rn;
             }
             return null;
+        }
+
+        private static void ShowHintAboveManaBar(bool inBattle, params PromptEntry[] entries)
+        {
+            if (inBattle && ManaManager.Instance != null)
+            {
+                Bounds manaBounds = ManaManager.Instance.GetTooltipOwnerBounds();
+                if (manaBounds.size.sqrMagnitude > 0.001f)
+                {
+                    Vector3 topWorld = new Vector3(manaBounds.center.x, manaBounds.max.y, manaBounds.center.z);
+                    PromptHUD.Instance?.ShowModeHintBannerAboveWorld(topWorld, 18f, entries);
+                    return;
+                }
+            }
+            PromptHUD.Instance?.ShowModeHintBanner(entries);
         }
 
         private static Vector2 GetRNumberScreenPos(RNumber rn)

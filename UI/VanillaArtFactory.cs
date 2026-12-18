@@ -31,6 +31,7 @@ namespace DiceomancerGamepad.UI
         private static Sprite _pauseGamepadNormal;
         private static Sprite _pauseGamepadHover;
         private static Sprite _speechBubbleSprite;
+        private static Sprite _promptRibbonSprite;
 
         public static Sprite GetVanillaCardSprite()
         {
@@ -300,6 +301,56 @@ namespace DiceomancerGamepad.UI
             if (_speechBubbleSprite != null) return _speechBubbleSprite;
             _speechBubbleSprite = BuildRoundedPanel(64, 48, 12f, PaperCream, InkDark, 2.4f, 14);
             return _speechBubbleSprite;
+        }
+
+        /// <summary>
+        /// Hand-drawn parchment ribbon with dark ink outline + golden-orange inner trim
+        /// for HUD prompt pills (RollNumber hint above Mana bar, Card-Top actions, LB overlay).
+        /// </summary>
+        public static Sprite GetVanillaPromptRibbonSprite()
+        {
+            if (_promptRibbonSprite != null) return _promptRibbonSprite;
+            const int w = 96, h = 64;
+            var tex = NewTex(w, h);
+            Vector2 half = new Vector2(w * 0.5f - 2f, h * 0.5f - 2f);
+
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    Vector2 p = new Vector2(x + 0.5f - w * 0.5f, y + 0.5f - h * 0.5f);
+                    float d = SdRoundBox(p, half, 18f);
+                    float alpha = Mathf.Clamp01(0.5f - d);
+                    if (alpha <= 0.001f) { tex.SetPixel(x, y, Color.clear); continue; }
+
+                    Color col = new Color(PaperCream.r, PaperCream.g, PaperCream.b, 0.96f);
+                    if (d > -2.4f)
+                    {
+                        col = InkDark;
+                    }
+                    else if (d > -6.0f)
+                    {
+                        col = BorderOrange;
+                    }
+                    else if (d > -7.5f)
+                    {
+                        col = new Color(InkDark.r, InkDark.g, InkDark.b, 0.45f);
+                    }
+                    else
+                    {
+                        // Subtle warm top-to-bottom parchment gradient
+                        float grad = Mathf.InverseLerp(-half.y, half.y, p.y);
+                        col = Color.Lerp(SubPanelPeach, PaperCream, 0.45f + grad * 0.55f);
+                        col.a = 0.97f;
+                    }
+
+                    col.a *= alpha;
+                    tex.SetPixel(x, y, col);
+                }
+            }
+            tex.Apply();
+            _promptRibbonSprite = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(24, 24, 24, 24));
+            return _promptRibbonSprite;
         }
 
         private static Sprite BuildRoundedPanel(int w, int h, float radius, Color fill, Color border, float borderThick, int slice)
