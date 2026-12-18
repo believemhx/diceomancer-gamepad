@@ -255,8 +255,8 @@ namespace DiceomancerGamepad.Core
             LBDown = lb && !_prevLB; LBHeld = lb;
             RBDown = rb && !_prevRB; RBHeld = rb;
 
-            // Track LB/RB chord usage (LB+RB for Quick SL, LB+Menu for Mod Settings) so holding chords never triggers single taps
-            if (lb && (rb || menu)) _lbUsedInChord = true;
+            // Track LB/RB chord usage so holding any LB+Button combo never triggers an accidental single tap
+            if (lb && (a || b || x || y || rb || lt || menu || view)) _lbUsedInChord = true;
             if (rb && lb) _rbUsedInChord = true;
 
             if (lb)
@@ -340,6 +340,7 @@ namespace DiceomancerGamepad.Core
 
             AnyActivityThisFrame =
                 ADown || BDown || XDown || YDown ||
+                AHeld || BHeld || LBHeld || RBHeld || LTHeld || RTHeld ||
                 LBDown || RBDown || LTDown || RTDown ||
                 MenuDown || ViewDown || LSDown || RSDown ||
                 NavPulse != Vector2Int.zero ||

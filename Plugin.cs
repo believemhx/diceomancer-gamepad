@@ -53,6 +53,7 @@ namespace DiceomancerGamepad
         {
             Log?.LogInfo($"Scene loaded: {scene.name} (runner alive: {_runnerObject != null})");
             EnsureRunnerExists($"SceneLoaded:{scene.name}");
+            GamepadTooltipHelper.ClearOnPageTransition();
         }
 
         public static void EnsureRunnerExists(string reason)

@@ -461,14 +461,14 @@ namespace DiceomancerGamepad.UI
             // Group 1: LB Function Modifier Combos (Hold LB to view live overlay!)
             BuildBindingSection(_keyPreviewPage.transform, tmpFont, unityFont, "LB 功能键组合（按住 LB 随时浮现顶部提示）", 166f, new[]
             {
-                (XboxIcon.X, "LB + X：查看抽牌堆"),
+                (XboxIcon.Y, "LB + Y：发动「至尊骰」改数字"),
+                (XboxIcon.X, "LB + X：抽牌堆 / 全牌库"),
                 (XboxIcon.B, "LB + B：查看弃牌堆"),
-                (XboxIcon.Y, "LB + Y：查看完整牌库"),
                 (XboxIcon.A, "LB + A：打开 / 关闭图鉴"),
+                (XboxIcon.View, "LB + View：战斗中查看全牌库"),
                 (XboxIcon.RB, "LB + 长按 RB：极速重开本场 SL"),
                 (XboxIcon.LT, "LB + 长按 LT：SL 并返回地图"),
-                (XboxIcon.Menu, "LB + Menu：打开 / 关闭本设置"),
-                (XboxIcon.DPadLR, "改数中 LB+左右：拉起手牌改数")
+                (XboxIcon.Menu, "LB + Menu：打开 / 关闭本设置")
             });
 
             // Group 2: Battle Controls
@@ -477,9 +477,9 @@ namespace DiceomancerGamepad.UI
                 (XboxIcon.DPadLR, "左右切换手牌"),
                 (XboxIcon.A, "打出卡牌 / 确认指向目标"),
                 (XboxIcon.X, "当前手牌一键转为法力"),
-                (XboxIcon.Y, "一键发动「唯一骰子」"),
+                (XboxIcon.Y, "切换主动遗物栏（选可用遗物）"),
                 (XboxIcon.RT, "结束回合（可选长按蓄力环）"),
-                (XboxIcon.RB, "切换主动遗物栏 / 拉手牌"),
+                (XboxIcon.RB, "切换主动遗物栏 / 改数拉手牌"),
                 (XboxIcon.B, "取消瞄准 / 关闭弹窗"),
                 (XboxIcon.LS, "按下锁定 / 解锁详情悬浮窗")
             });

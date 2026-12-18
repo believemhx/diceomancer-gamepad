@@ -104,6 +104,7 @@ namespace DiceomancerGamepad.Navigation
 
         // TooltipSystem
         private static readonly MethodInfo TsToggleLock = AccessTools.Method(typeof(TooltipSystem), "ToggleLockTooltip");
+        private static readonly MethodInfo TsChangeLock = AccessTools.Method(typeof(TooltipSystem), "ChangeTooltipLock");
         private static readonly MethodInfo TsNextPreview = AccessTools.Method(typeof(TooltipSystem), "TryToShowNextPreviewCard");
 
         // DiceManager / Dialogue / SmallGames
@@ -259,6 +260,15 @@ namespace DiceomancerGamepad.Navigation
             if (TooltipSystem.Instance != null)
             {
                 TsToggleLock?.Invoke(TooltipSystem.Instance, null);
+            }
+        }
+
+        public static void UnlockTooltipIfLocked()
+        {
+            var ts = TooltipSystem.Instance;
+            if (ts != null && ts.GetLockStatus())
+            {
+                TsChangeLock?.Invoke(ts, new object[] { false });
             }
         }
 

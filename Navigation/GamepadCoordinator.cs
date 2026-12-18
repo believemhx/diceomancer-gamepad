@@ -34,7 +34,9 @@ namespace DiceomancerGamepad.Navigation
         private readonly NonBattleNavigator _nonBattleNav = new NonBattleNavigator();
 
         private Vector3 _lastMousePos;
+        private bool _wasFocused = true;
         private bool _shownStartupToast;
+        private int _lastScreenSignature = int.MinValue;
 
         private void Awake()
         {
@@ -56,6 +58,17 @@ namespace DiceomancerGamepad.Navigation
 
             float dt = Time.unscaledDeltaTime;
             _input.Poll(dt);
+
+            // Clear stray tooltips/HUD frames automatically whenever ANY screen, overlay, or sub-scene transitions
+            CheckScreenTransitionCleanup();
+
+            // Sync mouse position cleanly when window regains focus so Alt-Tab never falsely drops gamepad mode
+            bool focused = Application.isFocused;
+            if (focused && !_wasFocused)
+            {
+                _lastMousePos = Input.mousePosition;
+            }
+            _wasFocused = focused;
 
             // Auto-activate gamepad mode on launch if an Xbox controller is already connected
             if (!_shownStartupToast && Time.unscaledTime > 1.5f)
@@ -241,11 +254,6 @@ namespace DiceomancerGamepad.Navigation
                     UIManager.Instance.PlayerBookButton();
                     return;
                 }
-                if (_input.YDown)
-                {
-                    BattleNavigator.TryActivateTheOneDice();
-                    return;
-                }
                 PromptHUD.Instance?.HideFocusFrame();
                 return;
             }
@@ -281,7 +289,6 @@ namespace DiceomancerGamepad.Navigation
 
                     case CampaignState.Looting:
                         PromptHUD.Instance?.HideCardTopPrompts();
-                        PromptHUD.Instance?.ResetInlineBadges();
                         _nonBattleNav.UpdateLoot(_input);
                         return;
 
@@ -350,10 +357,10 @@ namespace DiceomancerGamepad.Navigation
                 return true;
             }
 
-            // LB + Y: Full Deck
+            // LB + Y: Activate The One Dice (至尊骰) directly from anywhere in-game!
             if (_input.YDown)
             {
-                um.PlayerDeckButton();
+                BattleNavigator.TryActivateTheOneDice();
                 return true;
             }
 
@@ -364,10 +371,10 @@ namespace DiceomancerGamepad.Navigation
                 return true;
             }
 
-            // LB + View: Map toggle
+            // LB + View: Full Deck (single-press View already toggles Map!)
             if (_input.ViewDown)
             {
-                um.MapButton();
+                um.PlayerDeckButton();
                 return true;
             }
 
@@ -402,10 +409,11 @@ namespace DiceomancerGamepad.Navigation
             {
                 PromptHUD.Instance?.ShowLBFunctionOverlay(
                     new PromptEntry(XboxIcon.LB, "功能:"),
+                    new PromptEntry(XboxIcon.Y, "至尊骰"),
                     new PromptEntry(XboxIcon.X, "抽牌堆"),
                     new PromptEntry(XboxIcon.B, "弃牌堆"),
-                    new PromptEntry(XboxIcon.Y, "全牌库"),
                     new PromptEntry(XboxIcon.A, "图鉴"),
+                    new PromptEntry(XboxIcon.View, "全牌库"),
                     new PromptEntry(XboxIcon.RB, "长按重开SL"),
                     new PromptEntry(XboxIcon.LT, "长按回地图"),
                     new PromptEntry(XboxIcon.Menu, "设置")
@@ -415,9 +423,9 @@ namespace DiceomancerGamepad.Navigation
             {
                 PromptHUD.Instance?.ShowLBFunctionOverlay(
                     new PromptEntry(XboxIcon.LB, "功能:"),
-                    new PromptEntry(XboxIcon.Y, "全牌库"),
+                    new PromptEntry(XboxIcon.Y, "至尊骰"),
+                    new PromptEntry(XboxIcon.X, "全牌库"),
                     new PromptEntry(XboxIcon.A, "图鉴"),
-                    new PromptEntry(XboxIcon.View, "大地图"),
                     new PromptEntry(XboxIcon.RB, "长按重开SL"),
                     new PromptEntry(XboxIcon.LT, "长按回地图"),
                     new PromptEntry(XboxIcon.Menu, "设置")
@@ -449,12 +457,6 @@ namespace DiceomancerGamepad.Navigation
             }
 
             // WorldBetween / SmallGame / CareerUpgrade: smoothly guide player with Right-Stick cursor & A-drag!
-            if (_input.YDown)
-            {
-                BattleNavigator.TryActivateTheOneDice();
-                return;
-            }
-
             PromptHUD.Instance?.HideFocusFrame();
             PromptHUD.Instance?.SetPrompts(
                 new PromptEntry(XboxIcon.RS, "移动指针/拖拽"),
@@ -582,6 +584,43 @@ namespace DiceomancerGamepad.Navigation
             return true;
         }
 
+        private void CheckScreenTransitionCleanup()
+        {
+            int sig = 17;
+            sig = sig * 31 + (LevelLoader.Instance != null ? (int)LevelLoader.Instance.GetCurrentLevelMode() : -1);
+            sig = sig * 31 + (WorldManager.Instance != null ? (int)WorldManager.Instance.GetCampaignState() : -1);
+            sig = sig * 31 + (UIManager.Instance != null ? (int)UIManager.Instance.GetUIShowingMenuState() : -1);
+            sig = sig * 31 + (PickCardManager.Instance != null && PickCardManager.Instance.GetPickCardMode() ? 1 : 0);
+            sig = sig * 31 + (RollNumberManager.Instance != null && RollNumberManager.Instance.isInChoosingNumberMode ? 1 : 0);
+            sig = sig * 31 + (PauseMenu.Instance != null && PauseMenu.Instance.isPauseMenuShowing ? 1 : 0);
+
+            var gm = GameManager.Instance;
+            sig = sig * 31 + (gm != null && gm.storeScene != null && gm.storeScene.activeInHierarchy ? 1 : 0);
+            sig = sig * 31 + (gm != null && gm.storyScene != null && gm.storyScene.activeInHierarchy ? 1 : 0);
+            sig = sig * 31 + (WorldManager.Instance != null && WorldManager.Instance.restSceneManager != null && WorldManager.Instance.restSceneManager.gameObject.activeInHierarchy ? 1 : 0);
+
+            // Also detect Loot sub-screen transitions (main list <-> cards <-> relics)
+            var lm = LootManager.Instance;
+            int lootSub = 0;
+            if (lm != null && WorldManager.Instance != null && WorldManager.Instance.GetCampaignState() == CampaignState.Looting)
+            {
+                var lc = ReflectionHelpers.GetLootCards(lm);
+                var lr = ReflectionHelpers.GetLootRelics(lm);
+                if (lc != null && lc.Count > 0) lootSub = 1;
+                else if (lr != null && lr.Count > 0) lootSub = 2;
+            }
+            sig = sig * 31 + lootSub;
+
+            if (_lastScreenSignature != int.MinValue && sig != _lastScreenSignature)
+            {
+                GamepadTooltipHelper.ClearOnPageTransition();
+                PromptHUD.Instance?.HideFocusFrame();
+                PromptHUD.Instance?.HideCardTopPrompts();
+                PromptHUD.Instance?.ResetInlineBadges();
+            }
+            _lastScreenSignature = sig;
+        }
+
         private void DetectMouseVsGamepadMode()
         {
             if (_input.AnyActivityThisFrame)
@@ -597,7 +636,7 @@ namespace DiceomancerGamepad.Navigation
             // Check if the user moved the physical mouse (DPI-scaled threshold so 4K desk jitter won't kick out of gamepad mode)
             Vector3 curMouse = Input.mousePosition;
             bool synthetic = VirtualCursorModule.Instance != null && VirtualCursorModule.Instance.WasMovedSyntheticallyRecently;
-            float thresh = 7f * Mathf.Max(1f, Screen.height / 1080f);
+            float thresh = 14f * Mathf.Max(1f, Screen.height / 1080f);
             if (!synthetic && (curMouse - _lastMousePos).sqrMagnitude > thresh * thresh)
             {
                 if (IsGamepadModeActive)

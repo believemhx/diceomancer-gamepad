@@ -68,5 +68,20 @@ namespace DiceomancerGamepad.Navigation
                 ts.HideAllTooltips();
             }
         }
+
+        /// <summary>
+        /// Hard-clears all tooltips (even previously Shift/LS-locked ones) whenever the active
+        /// game screen or overlay transitions so tooltips from an old page never linger on the new page.
+        /// </summary>
+        public static void ClearOnPageTransition()
+        {
+            _activeTrigger = null;
+            var ts = TooltipSystem.Instance;
+            if (ts != null)
+            {
+                ReflectionHelpers.UnlockTooltipIfLocked();
+                ts.HideAllTooltips();
+            }
+        }
     }
 }

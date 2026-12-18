@@ -333,18 +333,28 @@ namespace DiceomancerGamepad.Navigation
             var lm = LootManager.Instance;
             if (lm == null) return;
 
+            var hud = PromptHUD.Instance;
+            hud?.BeginInlineBadges();
+
             if (PlayerCommandHandler.Instance != null && PlayerCommandHandler.Instance.GetIsCommandBusy())
             {
-                PromptHUD.Instance?.HideFocusFrame();
+                hud?.HideFocusFrame();
+                hud?.EndInlineBadges();
                 return;
             }
 
-            // Y still triggers The One Dice to alter loot quantity!
-            if (input.YDown)
+            // Place crisp inline badges directly on the vanilla Skip (不拿走人) and Back (返回) buttons!
+            GameObject skipBtn = ReflectionHelpers.GetLootSkipButton(lm);
+            if (skipBtn != null && skipBtn.activeInHierarchy)
             {
-                BattleNavigator.TryActivateTheOneDice();
-                return;
+                hud?.PlaceInlineBadgeScreen(GetTransformScreenPos(skipBtn.transform), XboxIcon.X, new Vector2(0f, 38f));
             }
+            GameObject backBtn = ReflectionHelpers.GetLootBackButton(lm);
+            if (backBtn != null && backBtn.activeInHierarchy)
+            {
+                hud?.PlaceInlineBadgeScreen(GetTransformScreenPos(backBtn.transform), XboxIcon.B, new Vector2(0f, 38f));
+            }
+            hud?.EndInlineBadges();
 
             var lootCards = ReflectionHelpers.GetLootCards(lm);
             var lootRelics = ReflectionHelpers.GetLootRelics(lm);
@@ -363,19 +373,18 @@ namespace DiceomancerGamepad.Navigation
                     _lootIdx = Mathf.Clamp(_lootIdx, 0, cards.Count - 1);
 
                     CardBase card = cards[_lootIdx];
-                    PromptHUD.Instance?.ShowFocusAtWorldPoint(card.transform.position, new Vector2(205f, 285f), XboxIcon.A);
+                    hud?.ShowFocusAtWorldPoint(card.transform.position, new Vector2(205f, 285f), XboxIcon.A);
                     GamepadTooltipHelper.Focus(card.GetTooltipTrigger());
 
-                    PromptHUD.Instance?.SetPrompts(
+                    hud?.ShowModeHintBanner(
                         new PromptEntry(XboxIcon.DPadLR, "选卡牌"),
                         new PromptEntry(XboxIcon.A, "加入牌库"),
-                        new PromptEntry(XboxIcon.Y, "唯一骰子"),
                         new PromptEntry(XboxIcon.B, "返回列表")
                     );
 
                     if (input.ADown)
                     {
-                        GamepadTooltipHelper.ClearAllUnlocked();
+                        GamepadTooltipHelper.ClearOnPageTransition();
                         AudioManager.Instance?.PlaySFXOnce("CardUISelected");
                         ReflectionHelpers.CardBaseTakeLoot(card);
                         _lootIdx = 0;
@@ -385,7 +394,7 @@ namespace DiceomancerGamepad.Navigation
 
                 if (input.BDown)
                 {
-                    GamepadTooltipHelper.ClearAllUnlocked();
+                    GamepadTooltipHelper.ClearOnPageTransition();
                     lm.BackFromOptionButtonClicked();
                     _lootIdx = 0;
                 }
@@ -406,19 +415,18 @@ namespace DiceomancerGamepad.Navigation
                     _lootIdx = Mathf.Clamp(_lootIdx, 0, relics.Count - 1);
 
                     LootRelicOption opt = relics[_lootIdx];
-                    PromptHUD.Instance?.ShowFocusAtWorldPoint(opt.transform.position, new Vector2(240f, 240f), XboxIcon.A);
+                    hud?.ShowFocusAtWorldPoint(opt.transform.position, new Vector2(240f, 240f), XboxIcon.A);
                     GamepadTooltipHelper.Focus(opt.relicHolder.GetTooltipTrigger());
 
-                    PromptHUD.Instance?.SetPrompts(
+                    hud?.ShowModeHintBanner(
                         new PromptEntry(XboxIcon.DPadLR, "选遗物"),
                         new PromptEntry(XboxIcon.A, "拾取遗物"),
-                        new PromptEntry(XboxIcon.Y, "唯一骰子"),
                         new PromptEntry(XboxIcon.B, "返回列表")
                     );
 
                     if (input.ADown)
                     {
-                        GamepadTooltipHelper.ClearAllUnlocked();
+                        GamepadTooltipHelper.ClearOnPageTransition();
                         AudioManager.Instance?.PlaySFXOnce("UIButtonClick");
                         opt.relicHolder.LootRelicBase();
                         _lootIdx = 0;
@@ -428,7 +436,7 @@ namespace DiceomancerGamepad.Navigation
 
                 if (input.BDown)
                 {
-                    GamepadTooltipHelper.ClearAllUnlocked();
+                    GamepadTooltipHelper.ClearOnPageTransition();
                     lm.BackFromOptionButtonClicked();
                     _lootIdx = 0;
                 }
@@ -454,15 +462,15 @@ namespace DiceomancerGamepad.Navigation
                 LootOption current = options[_lootIdx];
                 ShowFocusOnTransform(current.transform, new Vector2(360f, 92f), XboxIcon.A);
 
-                PromptHUD.Instance?.SetPrompts(
+                hud?.ShowModeHintBanner(
                     new PromptEntry(XboxIcon.DPadUD, "切换战利品"),
                     new PromptEntry(XboxIcon.A, "领取/展开"),
-                    new PromptEntry(XboxIcon.Y, "骰子改数量"),
-                    new PromptEntry(XboxIcon.X, "全部跳过")
+                    new PromptEntry(XboxIcon.X, "不拿走人")
                 );
 
                 if (input.ADown)
                 {
+                    GamepadTooltipHelper.ClearOnPageTransition();
                     current.OptionClicked();
                     current.ChooseLootOption();
                     _lootIdx = 0;
@@ -471,11 +479,15 @@ namespace DiceomancerGamepad.Navigation
             }
             else
             {
-                PromptHUD.Instance?.HideFocusFrame();
+                hud?.HideFocusFrame();
+                hud?.ShowModeHintBanner(
+                    new PromptEntry(XboxIcon.X, "继续出发")
+                );
             }
 
             if (input.XDown)
             {
+                GamepadTooltipHelper.ClearOnPageTransition();
                 lm.SkipLoot();
             }
         }
@@ -492,15 +504,9 @@ namespace DiceomancerGamepad.Navigation
                 return;
             }
 
-            if (input.YDown)
-            {
-                BattleNavigator.TryActivateTheOneDice();
-                return;
-            }
-
             if (input.BDown)
             {
-                GamepadTooltipHelper.ClearAllUnlocked();
+                GamepadTooltipHelper.ClearOnPageTransition();
                 sm.LeaveStore();
                 return;
             }
@@ -630,12 +636,6 @@ namespace DiceomancerGamepad.Navigation
         // ==================== REST SCENE ====================
         public void UpdateRest(XboxInputState input, RestSceneManager rsm)
         {
-            if (input.YDown)
-            {
-                BattleNavigator.TryActivateTheOneDice();
-                return;
-            }
-
             var rawOptions = ReflectionHelpers.GetRestOptions(rsm);
             var options = new List<RestOptionBase>();
             if (rawOptions != null)
@@ -683,12 +683,6 @@ namespace DiceomancerGamepad.Navigation
         {
             var sm = StoryManager.Instance;
             if (sm == null) return;
-
-            if (input.YDown)
-            {
-                BattleNavigator.TryActivateTheOneDice();
-                return;
-            }
 
             var rawChoices = ReflectionHelpers.GetStoryChoices(sm);
             var choices = new List<StoryChoiceButton>();

@@ -84,14 +84,6 @@ namespace DiceomancerGamepad.Navigation
             // Global battle shortcuts available across sub-modes (except while targeting)
             if (_subMode != SubMode.TargetEnemy)
             {
-                if (input.YDown)
-                {
-                    if (TryActivateTheOneDice())
-                    {
-                        return;
-                    }
-                }
-
                 // End Turn via RT (with optional radial hold ring)
                 if (HandleEndTurn(input, dt))
                 {
@@ -117,8 +109,8 @@ namespace DiceomancerGamepad.Navigation
         {
             var hand = cm.cardHand;
 
-            // Press D-Pad Up or RB tap to inspect / activate active relics
-            if ((input.NavPulse.y > 0 || input.RBTap) && RelicManager.Instance != null && RelicManager.Instance.activatedRelics.Count > 0)
+            // Press Y, D-Pad Up, or RB tap to inspect / activate active relics (including The One Dice & vertical active relics)
+            if ((input.YDown || input.NavPulse.y > 0 || input.RBTap) && RelicManager.Instance != null && RelicManager.Instance.activatedRelics.Count > 0)
             {
                 cs.ReleaseHighlightCard();
                 RestoreHandPositions(cm);
@@ -329,38 +321,75 @@ namespace DiceomancerGamepad.Navigation
             if (rm == null || rm.activatedRelics.Count == 0)
             {
                 GamepadTooltipHelper.Clear();
+                PromptHUD.Instance?.HideModeHintBanner();
                 _subMode = SubMode.Hand;
                 return;
             }
 
-            if (input.BDown || input.NavPulse.y < 0)
+            if (input.BDown || input.YDown || input.RBTap)
             {
                 GamepadTooltipHelper.Clear();
+                PromptHUD.Instance?.HideModeHintBanner();
                 _subMode = SubMode.Hand;
                 _lastVisualCard = null;
+                AudioManager.Instance?.PlaySFXOnce("UIButtonClick");
                 return;
             }
 
-            if (input.NavPulse.x != 0)
+            var activeRelics = new List<RelicHolder>();
+            for (int i = 0; i < rm.activatedRelics.Count; i++)
             {
-                _relicIndex = (_relicIndex + input.NavPulse.x + rm.activatedRelics.Count) % rm.activatedRelics.Count;
+                var r = rm.activatedRelics[i];
+                if (r != null && r.gameObject.activeInHierarchy)
+                {
+                    activeRelics.Add(r);
+                }
             }
-            _relicIndex = Mathf.Clamp(_relicIndex, 0, rm.activatedRelics.Count - 1);
-
-            RelicHolder relic = rm.activatedRelics[_relicIndex];
-            if (relic == null)
+            if (activeRelics.Count == 0)
             {
                 GamepadTooltipHelper.Clear();
+                PromptHUD.Instance?.HideModeHintBanner();
                 _subMode = SubMode.Hand;
                 return;
+            }
+
+            _relicIndex = Mathf.Clamp(_relicIndex, 0, activeRelics.Count - 1);
+            RelicHolder relic = activeRelics[_relicIndex];
+
+            // Support BOTH vertical (Up/Down along left relic column) and horizontal (Left/Right) navigation!
+            if (input.NavPulse != Vector2Int.zero)
+            {
+                if (activeRelics.Count == 1 && input.NavPulse.y < 0)
+                {
+                    GamepadTooltipHelper.Clear();
+                    PromptHUD.Instance?.HideModeHintBanner();
+                    _subMode = SubMode.Hand;
+                    _lastVisualCard = null;
+                    return;
+                }
+
+                RelicHolder next = SpatialNavigator.FindNext(activeRelics, relic, input.NavPulse, r => SpatialNavigator.WorldToScreen(r.transform.position));
+                if ((next == null || next == relic) && activeRelics.Count > 1)
+                {
+                    // Vertical column order: Down (+1) / Up (-1), or Right (+1) / Left (-1)
+                    int step = input.NavPulse.y != 0 ? -input.NavPulse.y : input.NavPulse.x;
+                    int nextIdx = (_relicIndex + step + activeRelics.Count) % activeRelics.Count;
+                    next = activeRelics[nextIdx];
+                }
+                if (next != null && next != relic)
+                {
+                    _relicIndex = activeRelics.IndexOf(next);
+                    relic = next;
+                    AudioManager.Instance?.PlaySFXOnce("UIButtonHover");
+                }
             }
 
             PromptHUD.Instance?.ShowFocusAtWorldPoint(relic.transform.position, new Vector2(96f, 96f), XboxIcon.A);
             GamepadTooltipHelper.Focus(relic.GetTooltipTrigger());
 
             bool canUse = ReflectionHelpers.RelicCanBeActive(relic);
-            PromptHUD.Instance?.SetPrompts(
-                new PromptEntry(XboxIcon.DPadLR, "切换主动遗物"),
+            PromptHUD.Instance?.ShowModeHintBanner(
+                new PromptEntry(XboxIcon.DPad, "切换可用遗物"),
                 new PromptEntry(XboxIcon.A, canUse ? "激活遗物" : "充能不足"),
                 new PromptEntry(XboxIcon.B, "返回手牌")
             );
@@ -370,6 +399,7 @@ namespace DiceomancerGamepad.Navigation
                 if (canUse)
                 {
                     GamepadTooltipHelper.Clear();
+                    PromptHUD.Instance?.HideModeHintBanner();
                     ReflectionHelpers.RelicTryActivate(relic);
                     _subMode = SubMode.Hand;
                 }
@@ -555,19 +585,8 @@ namespace DiceomancerGamepad.Navigation
                     }
                 }
 
-                // [Y] badge centered directly BELOW The One Dice so it never covers the bottom-right charge count
-                if (RelicManager.Instance != null)
-                {
-                    var (hasDice, holder) = RelicManager.Instance.HasCertainRelic("TheOneDice");
-                    if (hasDice && holder != null && holder.gameObject.activeInHierarchy)
-                    {
-                        Bounds b = holder.GetTooltipOwnerBounds();
-                        Vector3 anchorWorld = b.size.sqrMagnitude > 0.001f
-                            ? new Vector3(b.center.x, b.min.y, b.center.z)
-                            : holder.transform.position;
-                        hud.PlaceInlineBadgeWorld(anchorWorld, XboxIcon.Y, new Vector2(0f, -20f));
-                    }
-                }
+                // Note: The One Dice is now triggered cleanly via LB + Y globally (and Y enters Active Relics mode),
+                // so we intentionally do not draw a floating badge over the crowded top-left relic stack.
             }
 
             hud.EndInlineBadges();

@@ -80,24 +80,27 @@ namespace DiceomancerGamepad.Navigation
                 return;
             }
 
-            if (input.YDown)
-            {
-                BattleNavigator.TryActivateTheOneDice();
-                return;
-            }
-
             // Collect attainable nodes when traveling
             List<MapNode> candidates = CollectAttainableNodes(mv, traveling);
             if (candidates.Count == 0)
             {
                 PromptHUD.Instance?.HideFocusFrame();
-                PromptHUD.Instance?.SetPrompts(
-                    new PromptEntry(XboxIcon.LT, "左移地图"),
-                    new PromptEntry(XboxIcon.RT, "右移地图"),
-                    new PromptEntry(XboxIcon.LB, "牌库"),
-                    new PromptEntry(XboxIcon.RB, "图鉴"),
-                    traveling ? new PromptEntry(XboxIcon.X, "原地休整") : new PromptEntry(XboxIcon.B, "关闭地图")
-                );
+                if (traveling)
+                {
+                    PromptHUD.Instance?.ShowModeHintBanner(
+                        new PromptEntry(XboxIcon.LT, "左移地图"),
+                        new PromptEntry(XboxIcon.RT, "右移地图"),
+                        new PromptEntry(XboxIcon.X, "原地休整")
+                    );
+                }
+                else
+                {
+                    PromptHUD.Instance?.ShowModeHintBanner(
+                        new PromptEntry(XboxIcon.LT, "左移地图"),
+                        new PromptEntry(XboxIcon.RT, "右移地图"),
+                        new PromptEntry(XboxIcon.B, "关闭地图")
+                    );
+                }
                 return;
             }
 
@@ -141,16 +144,15 @@ namespace DiceomancerGamepad.Navigation
                 if (traveling && input.ADown)
                 {
                     AudioManager.Instance?.PlaySFXOnce("UIButtonClick");
+                    GamepadTooltipHelper.ClearOnPageTransition();
                     MapPlayerTracker.Instance?.SelectNode(_focusedNode);
                 }
             }
 
-            PromptHUD.Instance?.SetPrompts(
+            PromptHUD.Instance?.ShowModeHintBanner(
                 new PromptEntry(XboxIcon.DPad, "选路线"),
                 new PromptEntry(XboxIcon.A, "前往节点"),
                 new PromptEntry(XboxIcon.X, "原地休整"),
-                new PromptEntry(XboxIcon.LB, "牌库"),
-                new PromptEntry(XboxIcon.RB, "图鉴"),
                 new PromptEntry(XboxIcon.LT, "左移"),
                 new PromptEntry(XboxIcon.RT, "右移")
             );
