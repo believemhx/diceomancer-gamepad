@@ -1,8 +1,10 @@
+using System.Collections.Generic;
 using Card;
 using Combat;
 using DiceomancerGamepad.Core;
 using DiceomancerGamepad.UI;
 using Loot;
+using Relic;
 using RollNumber;
 using SmallGames;
 using SmallGames.Fishing;
@@ -10,6 +12,7 @@ using TachiEDialogue;
 using UI;
 using UnityEngine;
 using Utilities;
+using Utilities.Audio;
 using World;
 
 namespace DiceomancerGamepad.Navigation
@@ -37,6 +40,9 @@ namespace DiceomancerGamepad.Navigation
         private bool _wasFocused = true;
         private bool _shownStartupToast;
         private int _lastScreenSignature = int.MinValue;
+        private bool _wasLBHeld;
+        private bool _lbRelicSelecting;
+        private RelicHolder _lbRelicFocus;
 
         private void Awake()
         {
@@ -309,22 +315,114 @@ namespace DiceomancerGamepad.Navigation
 
         private bool HandleLBFunctionLayer()
         {
-            if (!_input.LBHeld) return false;
+            if (!_input.LBHeld)
+            {
+                if (_wasLBHeld)
+                {
+                    _wasLBHeld = false;
+                    if (_lbRelicSelecting)
+                    {
+                        _lbRelicSelecting = false;
+                        _lbRelicFocus = null;
+                        GamepadTooltipHelper.Clear();
+                        PromptHUD.Instance?.HideFocusFrame();
+                    }
+                    PromptHUD.Instance?.ResetInlineBadges();
+                }
+                return false;
+            }
 
-            ShowContextLBOverlay();
+            _wasLBHeld = true;
 
             bool inGame = LevelLoader.Instance != null && LevelLoader.Instance.GetCurrentLevelMode() == LevelLoader.CurrentLevelMode.InGame;
             bool inRollNumber = RollNumberManager.Instance != null && RollNumberManager.Instance.isInChoosingNumberMode;
-            bool inBattle = WorldManager.Instance != null && WorldManager.Instance.GetCampaignState() == CampaignState.InsideBattle;
+            bool inBattle = inGame && WorldManager.Instance != null && WorldManager.Instance.GetCampaignState() == CampaignState.InsideBattle;
+
+            // Show contextual on-screen badges directly on corresponding UI elements (The One Dice, SL icons, Draw/Discard piles)
+            PlaceLBContextualBadges(inGame, inBattle, inRollNumber);
 
             // In RollNumberMode, LB + D-Pad Left/Right pulls up hand cards to alter their numbers!
             if (inRollNumber && inBattle && _input.NavPulse.x != 0)
             {
+                ShowContextLBOverlay();
                 _rollNumberNav.PullHandCardStep(_input.NavPulse.x);
                 return true;
             }
 
-            if (!inGame || UIManager.Instance == null) return true;
+            if (!inGame || UIManager.Instance == null)
+            {
+                ShowContextLBOverlay();
+                return true;
+            }
+
+            // While holding LB (outside RollNumberMode), Left Stick / D-Pad quickly selects top-left usable relics, and A activates!
+            if (!inRollNumber && RelicManager.Instance != null && RelicManager.Instance.activatedRelics != null)
+            {
+                var usableRelics = new List<RelicHolder>();
+                foreach (var r in RelicManager.Instance.activatedRelics)
+                {
+                    if (r != null && r.gameObject.activeInHierarchy)
+                    {
+                        usableRelics.Add(r);
+                    }
+                }
+
+                if (usableRelics.Count > 0)
+                {
+                    if (_input.NavPulse != Vector2Int.zero)
+                    {
+                        if (!_lbRelicSelecting || _lbRelicFocus == null || !usableRelics.Contains(_lbRelicFocus))
+                        {
+                            _lbRelicSelecting = true;
+                            _lbRelicFocus = usableRelics[0];
+                            AudioManager.Instance?.PlaySFXOnce("UIButtonHover");
+                        }
+                        else
+                        {
+                            RelicHolder next = SpatialNavigator.FindNext(usableRelics, _lbRelicFocus, _input.NavPulse, r => SpatialNavigator.WorldToScreen(r.transform.position));
+                            if ((next == null || next == _lbRelicFocus) && usableRelics.Count > 1)
+                            {
+                                int curIdx = usableRelics.IndexOf(_lbRelicFocus);
+                                int step = _input.NavPulse.y != 0 ? -_input.NavPulse.y : _input.NavPulse.x;
+                                next = usableRelics[(curIdx + step + usableRelics.Count) % usableRelics.Count];
+                            }
+                            if (next != null && next != _lbRelicFocus)
+                            {
+                                _lbRelicFocus = next;
+                                AudioManager.Instance?.PlaySFXOnce("UIButtonHover");
+                            }
+                        }
+                    }
+
+                    if (_lbRelicSelecting && _lbRelicFocus != null && usableRelics.Contains(_lbRelicFocus))
+                    {
+                        PromptHUD.Instance?.HideCardTopPrompts();
+                        PromptHUD.Instance?.ShowFocusAtWorldPoint(_lbRelicFocus.transform.position, new Vector2(94f, 94f), XboxIcon.A);
+                        GamepadTooltipHelper.Focus(_lbRelicFocus.GetTooltipTrigger());
+
+                        ShowContextLBOverlay();
+
+                        if (_input.ADown)
+                        {
+                            var chosen = _lbRelicFocus;
+                            _lbRelicSelecting = false;
+                            _lbRelicFocus = null;
+                            PromptHUD.Instance?.HideFocusFrame();
+                            BattleNavigator.TryActivateRelicSafely(chosen);
+                            return true;
+                        }
+                    }
+                    else if (_lbRelicSelecting)
+                    {
+                        _lbRelicSelecting = false;
+                        _lbRelicFocus = null;
+                        GamepadTooltipHelper.Clear();
+                        PromptHUD.Instance?.HideFocusFrame();
+                    }
+                }
+            }
+
+            ShowContextLBOverlay();
 
             var um = UIManager.Instance;
             var cm = CardManager.Instance;
@@ -360,11 +458,13 @@ namespace DiceomancerGamepad.Navigation
             // LB + Y: Activate The One Dice (至尊骰) directly from anywhere in-game!
             if (_input.YDown)
             {
+                _lbRelicSelecting = false;
+                _lbRelicFocus = null;
                 BattleNavigator.TryActivateTheOneDice();
                 return true;
             }
 
-            // LB + A: Collection / Rule Book
+            // LB + A: Collection / Rule Book (when not actively selecting a relic above)
             if (_input.ADown)
             {
                 um.PlayerBookButton();
@@ -380,6 +480,54 @@ namespace DiceomancerGamepad.Navigation
 
             // Consume all inputs while LB modifier is held so nothing leaks to battle cards
             return true;
+        }
+
+        private void PlaceLBContextualBadges(bool inGame, bool inBattle, bool inRollNumber)
+        {
+            var hud = PromptHUD.Instance;
+            if (hud == null) return;
+
+            hud.BeginInlineBadges();
+            if (inGame)
+            {
+                // [Y] badge directly on The One Dice (ONLY while LB is held and not currently focused by relic cursor!)
+                if (!inRollNumber && RelicManager.Instance != null)
+                {
+                    var (hasDice, holder) = RelicManager.Instance.HasCertainRelic("TheOneDice");
+                    if (hasDice && holder != null && holder.gameObject.activeInHierarchy && !(_lbRelicSelecting && _lbRelicFocus == holder))
+                    {
+                        hud.PlaceInlineBadgeWorld(holder.transform.position, XboxIcon.Y, new Vector2(0f, 0f));
+                    }
+                }
+
+                // [RB] and [LT] badges directly below the two top-bar Quick SL icons
+                var slBattle = VanillaUIInjector.TopSLBattleButton;
+                if (slBattle != null && slBattle.activeInHierarchy)
+                {
+                    hud.PlaceInlineBadgeScreen(NonBattleNavigator.GetTransformScreenPos(slBattle.transform), XboxIcon.RB, new Vector2(0f, -38f));
+                }
+                var slMap = VanillaUIInjector.TopSLMapButton;
+                if (slMap != null && slMap.activeInHierarchy)
+                {
+                    hud.PlaceInlineBadgeScreen(NonBattleNavigator.GetTransformScreenPos(slMap.transform), XboxIcon.LT, new Vector2(0f, -38f));
+                }
+
+                // [X] on Draw Pile and [B] on Discard Pile in battle
+                if (inBattle && !inRollNumber && CardManager.Instance != null)
+                {
+                    var dp = ReflectionHelpers.GetDrawPile(CardManager.Instance);
+                    if (dp != null && dp.gameObject.activeInHierarchy)
+                    {
+                        hud.PlaceInlineBadgeWorld(dp.transform.position, XboxIcon.X, new Vector2(0f, 38f));
+                    }
+                    var gp = ReflectionHelpers.GetDiscardPile(CardManager.Instance);
+                    if (gp != null && gp.gameObject.activeInHierarchy)
+                    {
+                        hud.PlaceInlineBadgeWorld(gp.transform.position, XboxIcon.B, new Vector2(0f, 38f));
+                    }
+                }
+            }
+            hud.EndInlineBadges();
         }
 
         private void ShowContextLBOverlay()
@@ -405,17 +553,28 @@ namespace DiceomancerGamepad.Navigation
                     new PromptEntry(XboxIcon.Menu, "Mod设置")
                 );
             }
+            else if (_lbRelicSelecting && _lbRelicFocus != null)
+            {
+                bool canUse = ReflectionHelpers.RelicCanBeActive(_lbRelicFocus);
+                PromptHUD.Instance?.ShowLBFunctionOverlay(
+                    new PromptEntry(XboxIcon.LB, "选遗物:"),
+                    new PromptEntry(XboxIcon.DPad, "切换左上宝物"),
+                    new PromptEntry(XboxIcon.A, canUse ? "使用选中宝物" : "充能不足"),
+                    new PromptEntry(XboxIcon.Y, "直开至尊骰")
+                );
+            }
             else if (inBattle)
             {
                 PromptHUD.Instance?.ShowLBFunctionOverlay(
                     new PromptEntry(XboxIcon.LB, "功能:"),
+                    new PromptEntry(XboxIcon.DPad, "选遗物(A用)"),
                     new PromptEntry(XboxIcon.Y, "至尊骰"),
                     new PromptEntry(XboxIcon.X, "抽牌堆"),
                     new PromptEntry(XboxIcon.B, "弃牌堆"),
                     new PromptEntry(XboxIcon.A, "图鉴"),
                     new PromptEntry(XboxIcon.View, "全牌库"),
-                    new PromptEntry(XboxIcon.RB, "长按重开SL"),
-                    new PromptEntry(XboxIcon.LT, "长按回地图"),
+                    new PromptEntry(XboxIcon.RB, "长按SL"),
+                    new PromptEntry(XboxIcon.LT, "回地图"),
                     new PromptEntry(XboxIcon.Menu, "设置")
                 );
             }
@@ -423,11 +582,12 @@ namespace DiceomancerGamepad.Navigation
             {
                 PromptHUD.Instance?.ShowLBFunctionOverlay(
                     new PromptEntry(XboxIcon.LB, "功能:"),
+                    new PromptEntry(XboxIcon.DPad, "选遗物(A用)"),
                     new PromptEntry(XboxIcon.Y, "至尊骰"),
                     new PromptEntry(XboxIcon.X, "全牌库"),
                     new PromptEntry(XboxIcon.A, "图鉴"),
-                    new PromptEntry(XboxIcon.RB, "长按重开SL"),
-                    new PromptEntry(XboxIcon.LT, "长按回地图"),
+                    new PromptEntry(XboxIcon.RB, "长按SL"),
+                    new PromptEntry(XboxIcon.LT, "回地图"),
                     new PromptEntry(XboxIcon.Menu, "设置")
                 );
             }
@@ -647,6 +807,9 @@ namespace DiceomancerGamepad.Navigation
                     _rollNumberNav.Reset();
                     _pickCardNav.Reset();
                     _nonBattleNav.Reset();
+                    _wasLBHeld = false;
+                    _lbRelicSelecting = false;
+                    _lbRelicFocus = null;
                     GamepadTooltipHelper.ClearAllUnlocked();
                     PromptHUD.Instance?.SetPromptsVisible(false);
                 }

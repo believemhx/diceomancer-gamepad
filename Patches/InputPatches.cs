@@ -28,6 +28,14 @@ namespace DiceomancerGamepad.Patches
     public static class InputPatches
     {
         [HarmonyPrefix]
+        [HarmonyPatch(typeof(LogManager), nameof(LogManager.AddLogBySubCommand))]
+        private static bool LogManager_AddLogBySubCommand_Prefix(SubCommand __0)
+        {
+            // Guard against null SubCommand when Quick SL or concurrent relic activation aborts an in-flight command
+            return __0 != null;
+        }
+
+        [HarmonyPrefix]
         [HarmonyPatch(typeof(CardSelector), "OnMouseOver")]
         private static bool CardSelector_OnMouseOver_Prefix()
         {

@@ -33,6 +33,9 @@ namespace DiceomancerGamepad.UI
         private static GameObject _topSLMapButton;
         private static PauseModSettingsButton _pauseGamepadButton;
 
+        public static GameObject TopSLBattleButton => _topSLBattleButton;
+        public static GameObject TopSLMapButton => _topSLMapButton;
+
         public static void InjectTopBarSLButton(UIManager uiManager)
         {
             try

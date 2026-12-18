@@ -529,11 +529,10 @@ namespace DiceomancerGamepad.UI
                 _modeHintContainer.anchoredPosition = Vector2.Lerp(_modeHintContainer.anchoredPosition, _modeHintTargetPos, Mathf.Clamp01(dt * 18f));
             }
 
-            // Tiny top-right [LB] corner hint fade (visible in gamepad mode when LB overlay is closed)
-            float cornerTarget = (_promptsVisible && !_lbOverlayOpen && ModConfig.ShowButtonPrompts.Value) ? 0.85f : 0f;
-            if (Mathf.Abs(_cornerHintGroup.alpha - cornerTarget) > 0.001f)
+            // Corner [LB] hint intentionally disabled so it never obscures the top-right Map / HUD area.
+            if (_cornerHintGroup != null && _cornerHintGroup.gameObject.activeSelf)
             {
-                _cornerHintGroup.alpha = Mathf.MoveTowards(_cornerHintGroup.alpha, cornerTarget, dt * 6f);
+                _cornerHintGroup.gameObject.SetActive(false);
             }
 
             // Smooth card-top action pill tracking

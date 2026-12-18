@@ -9,6 +9,7 @@ using DG.Tweening;
 using DiceomancerGamepad.Core;
 using DiceomancerGamepad.UI;
 using Relic;
+using RollNumber;
 using UI;
 using Unity.Mathematics;
 using UnityEngine;
@@ -400,8 +401,10 @@ namespace DiceomancerGamepad.Navigation
                 {
                     GamepadTooltipHelper.Clear();
                     PromptHUD.Instance?.HideModeHintBanner();
-                    ReflectionHelpers.RelicTryActivate(relic);
-                    _subMode = SubMode.Hand;
+                    if (TryActivateRelicSafely(relic))
+                    {
+                        _subMode = SubMode.Hand;
+                    }
                 }
                 else
                 {
@@ -513,22 +516,59 @@ namespace DiceomancerGamepad.Navigation
             return false;
         }
 
+        public static bool TryActivateRelicSafely(RelicHolder holder)
+        {
+            if (holder == null || !holder.gameObject.activeInHierarchy) return false;
+
+            // Mirror vanilla RelicHolder.OnMouseUpAsButton() safety guards to prevent corrupting PlayerCommandHandler
+            if (PlayerCommandHandler.Instance != null && PlayerCommandHandler.Instance.GetIsCommandBusy())
+            {
+                return false;
+            }
+            if (RollNumberManager.Instance != null && RollNumberManager.Instance.isInChoosingNumberMode)
+            {
+                return false;
+            }
+            if (PauseMenu.Instance != null && PauseMenu.Instance.isPauseMenuShowing)
+            {
+                return false;
+            }
+            if (PickCardManager.Instance != null && PickCardManager.Instance.GetPickCardMode())
+            {
+                return false;
+            }
+
+            if (UIManager.Instance != null)
+            {
+                var uiState = UIManager.Instance.GetUIShowingMenuState();
+                bool isOneDice = holder.Relic != null && holder.Relic.RelicName == "TheOneDice";
+                if (uiState != UIShowingMenuState.NoUIShowing && !(uiState == UIShowingMenuState.Book && isOneDice))
+                {
+                    return false;
+                }
+            }
+
+            if (ReflectionHelpers.RelicCanBeActive(holder))
+            {
+                CardSelector.Instance?.ReleaseHighlightCard();
+                GamepadTooltipHelper.ClearOnPageTransition();
+                ReflectionHelpers.RelicTryActivate(holder);
+                return true;
+            }
+
+            AudioManager.Instance?.PlaySFXOnce("UIDeny");
+            string name = (holder.Relic != null && holder.Relic.RelicName == "TheOneDice") ? "至尊骰充能不足" : "遗物当前无法使用";
+            PromptHUD.Instance?.ShowToast(name, 1.2f);
+            return false;
+        }
+
         public static bool TryActivateTheOneDice()
         {
             if (RelicManager.Instance == null) return false;
             var (hasDice, holder) = RelicManager.Instance.HasCertainRelic("TheOneDice");
             if (!hasDice || holder == null) return false;
 
-            if (ReflectionHelpers.RelicCanBeActive(holder))
-            {
-                CardSelector.Instance?.ReleaseHighlightCard();
-                ReflectionHelpers.RelicTryActivate(holder);
-                return true;
-            }
-
-            AudioManager.Instance?.PlaySFXOnce("UIDeny");
-            PromptHUD.Instance?.ShowToast("唯一骰子充能不足", 1.2f);
-            return false;
+            return TryActivateRelicSafely(holder);
         }
 
         public static void OpenDrawPile(CardManager cm, UIManager um)

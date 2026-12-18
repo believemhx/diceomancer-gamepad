@@ -458,14 +458,14 @@ namespace DiceomancerGamepad.UI
             v.childForceExpandWidth = true;
             v.childForceExpandHeight = false;
 
-            // Group 1: LB Function Modifier Combos (Hold LB to view live overlay!)
-            BuildBindingSection(_keyPreviewPage.transform, tmpFont, unityFont, "LB 功能键组合（按住 LB 随时浮现顶部提示）", 166f, new[]
+            // Group 1: LB Function Modifier Combos (Hold LB to view live overlay & on-screen badges!)
+            BuildBindingSection(_keyPreviewPage.transform, tmpFont, unityFont, "LB 功能键组合（按住 LB 在对应图标浮现按键提示）", 166f, new[]
             {
-                (XboxIcon.Y, "LB + Y：发动「至尊骰」改数字"),
+                (XboxIcon.DPad, "LB + 方向键/左摇杆：选左上宝物(A使用)"),
+                (XboxIcon.Y, "LB + Y：直开「至尊骰」改数字"),
                 (XboxIcon.X, "LB + X：抽牌堆 / 全牌库"),
                 (XboxIcon.B, "LB + B：查看弃牌堆"),
-                (XboxIcon.A, "LB + A：打开 / 关闭图鉴"),
-                (XboxIcon.View, "LB + View：战斗中查看全牌库"),
+                (XboxIcon.A, "LB + A：打开图鉴 / 使用选中宝物"),
                 (XboxIcon.RB, "LB + 长按 RB：极速重开本场 SL"),
                 (XboxIcon.LT, "LB + 长按 LT：SL 并返回地图"),
                 (XboxIcon.Menu, "LB + Menu：打开 / 关闭本设置")
