@@ -32,6 +32,8 @@ namespace DiceomancerGamepad.UI
         private static Sprite _focusFrameSprite;
         private static Sprite _pillBgSprite;
         private static Sprite _cursorSprite;
+        private static Sprite _radialRingSprite;
+        private static Sprite _circleBackdropSprite;
 
         // Authentic Xbox face button palette
         private static readonly Color ColorA = new Color(0.24f, 0.72f, 0.25f, 1f);
@@ -145,6 +147,55 @@ namespace DiceomancerGamepad.UI
             tex.Apply();
             _pillBgSprite = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(20, 20, 20, 20));
             return _pillBgSprite;
+        }
+
+        public static Sprite GetRadialRingSprite()
+        {
+            if (_radialRingSprite != null) return _radialRingSprite;
+            const int size = 128;
+            var tex = CreateTex(size, size);
+            Vector2 c = new Vector2(size * 0.5f, size * 0.5f);
+            float outerR = 58f;
+            float innerR = 45f;
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dist = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), c);
+                    float outerA = Mathf.Clamp01(outerR + 0.8f - dist);
+                    float innerA = Mathf.Clamp01(dist - (innerR - 0.8f));
+                    float a = Mathf.Min(outerA, innerA);
+                    tex.SetPixel(x, y, a > 0.001f ? new Color(1f, 1f, 1f, a) : Color.clear);
+                }
+            }
+            tex.Apply();
+            _radialRingSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+            return _radialRingSprite;
+        }
+
+        public static Sprite GetCircleBackdropSprite()
+        {
+            if (_circleBackdropSprite != null) return _circleBackdropSprite;
+            const int size = 128;
+            var tex = CreateTex(size, size);
+            Vector2 c = new Vector2(size * 0.5f, size * 0.5f);
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dist = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), c);
+                    float a = Mathf.Clamp01(60f - dist);
+                    if (a <= 0.001f) { tex.SetPixel(x, y, Color.clear); continue; }
+                    float rim = Mathf.Clamp01(2.5f - Mathf.Abs(dist - 58f));
+                    Color col = new Color(0.08f, 0.09f, 0.12f, 0.90f * a);
+                    col = Color.Lerp(col, new Color(0.95f, 0.78f, 0.38f, 0.55f * a), rim);
+                    tex.SetPixel(x, y, col);
+                }
+            }
+            tex.Apply();
+            _circleBackdropSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+            return _circleBackdropSprite;
         }
 
         public static Sprite GetCursorSprite()

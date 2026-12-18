@@ -66,7 +66,7 @@ namespace DiceomancerGamepad.Navigation
                 if (_input.Connected)
                 {
                     IsGamepadModeActive = true;
-                    PromptHUD.Instance?.ShowToast("Xbox 手柄 Mod 已就绪 (F10 或 LB+Menu 打开设置)", 3.5f);
+                    PromptHUD.Instance?.ShowToast("Xbox 手柄 Mod 已就绪（按住 LB 查看所有功能组合键）", 3.5f);
                 }
                 else
                 {
@@ -77,11 +77,12 @@ namespace DiceomancerGamepad.Navigation
             // Open/Close Mod Settings with LB + Menu
             if (_input.Connected && _input.LBHeld && _input.MenuDown)
             {
+                PromptHUD.Instance?.HideLBFunctionOverlay();
                 ModSettingsMenu.Instance?.Toggle();
                 return;
             }
 
-            // Always update Quick SL hold combo (LB + RB)
+            // Always update Quick SL hold combos (LB + Hold RB / LB + Hold LT)
             QuickSLModule.Instance?.UpdateGamepadHold(_input, dt);
 
             // Detect real user mouse movement to hand control back gracefully
@@ -90,6 +91,8 @@ namespace DiceomancerGamepad.Navigation
             // Mod Settings UI takes top priority when open
             if (ModSettingsMenu.Instance != null && ModSettingsMenu.Instance.IsOpen)
             {
+                PromptHUD.Instance?.HideLBFunctionOverlay();
+                PromptHUD.Instance?.HideCardTopPrompts();
                 if (_input.Connected && IsGamepadModeActive)
                 {
                     PromptHUD.Instance?.SetPromptsVisible(true);
@@ -110,11 +113,19 @@ namespace DiceomancerGamepad.Navigation
 
             PromptHUD.Instance?.SetPromptsVisible(true);
 
-            // If holding Quick SL combo, suppress normal button actions
+            // If holding Quick SL combo, keep LB overlay visible and suppress normal actions
             if (QuickSLModule.Instance != null && QuickSLModule.Instance.IsHoldingSLCombo)
+            {
+                ShowContextLBOverlay();
+                return;
+            }
+
+            // LB Function Modifier Layer: holding LB reveals top cheat-sheet bar & handles all LB+Button combos!
+            if (HandleLBFunctionLayer())
             {
                 return;
             }
+            PromptHUD.Instance?.HideLBFunctionOverlay();
 
             // Handle Right-Stick Virtual Cursor Mode seamlessly from ANY screen
             if (HandleVirtualCursor(dt))
@@ -137,6 +148,7 @@ namespace DiceomancerGamepad.Navigation
             // Priority 1: Pause Menu
             if (PauseMenu.Instance != null && PauseMenu.Instance.isPauseMenuShowing)
             {
+                PromptHUD.Instance?.HideCardTopPrompts();
                 PromptHUD.Instance?.ResetInlineBadges();
                 _nonBattleNav.UpdatePauseMenu(_input);
                 return;
@@ -145,6 +157,7 @@ namespace DiceomancerGamepad.Navigation
             // Priority 2: Main Menu Scene
             if (LevelLoader.Instance == null || LevelLoader.Instance.GetCurrentLevelMode() == LevelLoader.CurrentLevelMode.MainMenu)
             {
+                PromptHUD.Instance?.HideCardTopPrompts();
                 PromptHUD.Instance?.ResetInlineBadges();
                 var mainMenu = SceneObjectTracker.ActiveMainMenu;
                 if (mainMenu != null && mainMenu.isActiveAndEnabled)
@@ -171,6 +184,7 @@ namespace DiceomancerGamepad.Navigation
             var gameOver = SceneObjectTracker.ActiveGameOver;
             if (gameOver != null && gameOver.gameObject.activeInHierarchy)
             {
+                PromptHUD.Instance?.HideCardTopPrompts();
                 PromptHUD.Instance?.ResetInlineBadges();
                 _nonBattleNav.UpdateGenericUGUI(_input, gameOver.transform, "结算页面");
                 return;
@@ -179,6 +193,7 @@ namespace DiceomancerGamepad.Navigation
             // Priority 4: Roll / Alter Number Mode (Diceomancer signature mechanic!)
             if (RollNumberManager.Instance != null && RollNumberManager.Instance.isInChoosingNumberMode)
             {
+                PromptHUD.Instance?.HideCardTopPrompts();
                 PromptHUD.Instance?.ResetInlineBadges();
                 _rollNumberNav.Update(_input);
                 return;
@@ -187,6 +202,7 @@ namespace DiceomancerGamepad.Navigation
             // Priority 5: Pick Card Mode (discard/upgrade/remove/tutor)
             if (inPickCard)
             {
+                PromptHUD.Instance?.HideCardTopPrompts();
                 PromptHUD.Instance?.ResetInlineBadges();
                 _pickCardNav.Update(_input, dt);
                 return;
@@ -196,6 +212,7 @@ namespace DiceomancerGamepad.Navigation
             var uiState = UIManager.Instance != null ? UIManager.Instance.GetUIShowingMenuState() : UIShowingMenuState.NoUIShowing;
             if (uiState == UIShowingMenuState.ShowCards)
             {
+                PromptHUD.Instance?.HideCardTopPrompts();
                 PromptHUD.Instance?.ResetInlineBadges();
                 _nonBattleNav.UpdateShowCards(_input, dt);
                 return;
@@ -203,6 +220,7 @@ namespace DiceomancerGamepad.Navigation
 
             if (uiState == UIShowingMenuState.Map)
             {
+                PromptHUD.Instance?.HideCardTopPrompts();
                 PromptHUD.Instance?.ResetInlineBadges();
                 _mapNav.Update(_input, dt);
                 return;
@@ -210,6 +228,7 @@ namespace DiceomancerGamepad.Navigation
 
             if (uiState == UIShowingMenuState.Book)
             {
+                PromptHUD.Instance?.HideCardTopPrompts();
                 PromptHUD.Instance?.ResetInlineBadges();
                 if (_input.BDown || _input.RBTap)
                 {
@@ -222,24 +241,14 @@ namespace DiceomancerGamepad.Navigation
                     return;
                 }
                 PromptHUD.Instance?.HideFocusFrame();
-                PromptHUD.Instance?.SetPrompts(
-                    new PromptEntry(XboxIcon.RS, "移动指针"),
-                    new PromptEntry(XboxIcon.A, "点击"),
-                    new PromptEntry(XboxIcon.Y, "改规则数字"),
-                    new PromptEntry(XboxIcon.B, "关闭图鉴")
-                );
                 return;
             }
 
             if (uiState == UIShowingMenuState.Tutorial)
             {
+                PromptHUD.Instance?.HideCardTopPrompts();
                 PromptHUD.Instance?.ResetInlineBadges();
                 PromptHUD.Instance?.HideFocusFrame();
-                PromptHUD.Instance?.SetPrompts(
-                    new PromptEntry(XboxIcon.RS, "移动指针"),
-                    new PromptEntry(XboxIcon.A, "点击"),
-                    new PromptEntry(XboxIcon.B, "关闭教程")
-                );
                 if (_input.BDown)
                 {
                     UIManager.Instance.StopShowingDecks();
@@ -265,20 +274,148 @@ namespace DiceomancerGamepad.Navigation
                         return;
 
                     case CampaignState.Looting:
+                        PromptHUD.Instance?.HideCardTopPrompts();
                         PromptHUD.Instance?.ResetInlineBadges();
                         _nonBattleNav.UpdateLoot(_input);
                         return;
 
                     case CampaignState.Traveling:
+                        PromptHUD.Instance?.HideCardTopPrompts();
                         PromptHUD.Instance?.ResetInlineBadges();
                         _mapNav.Update(_input, dt);
                         return;
 
                     case CampaignState.InsideNonBattleScene:
+                        PromptHUD.Instance?.HideCardTopPrompts();
                         PromptHUD.Instance?.ResetInlineBadges();
                         UpdateNonBattleScene();
                         return;
                 }
+            }
+        }
+
+        private bool HandleLBFunctionLayer()
+        {
+            if (!_input.LBHeld) return false;
+
+            ShowContextLBOverlay();
+
+            bool inGame = LevelLoader.Instance != null && LevelLoader.Instance.GetCurrentLevelMode() == LevelLoader.CurrentLevelMode.InGame;
+            bool inRollNumber = RollNumberManager.Instance != null && RollNumberManager.Instance.isInChoosingNumberMode;
+            bool inBattle = WorldManager.Instance != null && WorldManager.Instance.GetCampaignState() == CampaignState.InsideBattle;
+
+            // In RollNumberMode, LB + D-Pad Left/Right pulls up hand cards to alter their numbers!
+            if (inRollNumber && inBattle && _input.NavPulse.x != 0)
+            {
+                _rollNumberNav.PullHandCardStep(_input.NavPulse.x);
+                return true;
+            }
+
+            if (!inGame || UIManager.Instance == null) return true;
+
+            var um = UIManager.Instance;
+            var cm = CardManager.Instance;
+
+            // LB + X: Draw Pile (in battle) or Full Deck (outside battle)
+            if (_input.XDown)
+            {
+                if (inBattle && cm != null)
+                {
+                    BattleNavigator.OpenDrawPile(cm, um);
+                }
+                else
+                {
+                    um.PlayerDeckButton();
+                }
+                return true;
+            }
+
+            // LB + B: Discard Pile (in battle)
+            if (_input.BDown)
+            {
+                if (inBattle && cm != null)
+                {
+                    BattleNavigator.OpenDiscardPile(cm, um);
+                }
+                else if (um.GetUIShowingMenuState() != UIShowingMenuState.NoUIShowing)
+                {
+                    um.StopShowingDecks();
+                }
+                return true;
+            }
+
+            // LB + Y: Full Deck
+            if (_input.YDown)
+            {
+                um.PlayerDeckButton();
+                return true;
+            }
+
+            // LB + A: Collection / Rule Book
+            if (_input.ADown)
+            {
+                um.PlayerBookButton();
+                return true;
+            }
+
+            // LB + View: Map toggle
+            if (_input.ViewDown)
+            {
+                um.MapButton();
+                return true;
+            }
+
+            // Consume all inputs while LB modifier is held so nothing leaks to battle cards
+            return true;
+        }
+
+        private void ShowContextLBOverlay()
+        {
+            bool inGame = LevelLoader.Instance != null && LevelLoader.Instance.GetCurrentLevelMode() == LevelLoader.CurrentLevelMode.InGame;
+            bool inBattle = inGame && WorldManager.Instance != null && WorldManager.Instance.GetCampaignState() == CampaignState.InsideBattle;
+            bool inRollNumber = RollNumberManager.Instance != null && RollNumberManager.Instance.isInChoosingNumberMode;
+
+            if (!inGame)
+            {
+                PromptHUD.Instance?.ShowLBFunctionOverlay(
+                    new PromptEntry(XboxIcon.LB, "功能键:"),
+                    new PromptEntry(XboxIcon.Menu, "Mod设置")
+                );
+            }
+            else if (inRollNumber && inBattle)
+            {
+                PromptHUD.Instance?.ShowLBFunctionOverlay(
+                    new PromptEntry(XboxIcon.LB, "功能键:"),
+                    new PromptEntry(XboxIcon.DPadLR, "拉起手牌改数"),
+                    new PromptEntry(XboxIcon.RB, "长按重开本场SL"),
+                    new PromptEntry(XboxIcon.LT, "长按回地图SL"),
+                    new PromptEntry(XboxIcon.Menu, "Mod设置")
+                );
+            }
+            else if (inBattle)
+            {
+                PromptHUD.Instance?.ShowLBFunctionOverlay(
+                    new PromptEntry(XboxIcon.LB, "功能:"),
+                    new PromptEntry(XboxIcon.X, "抽牌堆"),
+                    new PromptEntry(XboxIcon.B, "弃牌堆"),
+                    new PromptEntry(XboxIcon.Y, "全牌库"),
+                    new PromptEntry(XboxIcon.A, "图鉴"),
+                    new PromptEntry(XboxIcon.RB, "长按重开SL"),
+                    new PromptEntry(XboxIcon.LT, "长按回地图"),
+                    new PromptEntry(XboxIcon.Menu, "设置")
+                );
+            }
+            else
+            {
+                PromptHUD.Instance?.ShowLBFunctionOverlay(
+                    new PromptEntry(XboxIcon.LB, "功能:"),
+                    new PromptEntry(XboxIcon.Y, "全牌库"),
+                    new PromptEntry(XboxIcon.A, "图鉴"),
+                    new PromptEntry(XboxIcon.View, "大地图"),
+                    new PromptEntry(XboxIcon.RB, "长按重开SL"),
+                    new PromptEntry(XboxIcon.LT, "长按回地图"),
+                    new PromptEntry(XboxIcon.Menu, "设置")
+                );
             }
         }
 

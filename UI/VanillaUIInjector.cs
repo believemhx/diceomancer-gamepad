@@ -72,7 +72,7 @@ namespace DiceomancerGamepad.UI
                     "ModQuickSLBattleButton",
                     VanillaArtFactory.GetTopBarSLIconSprite(),
                     "快速 SL（重开本场）",
-                    "立即读档并直接重新进入当前战斗/节点，无需重新选地图。\n快捷键：F9 / 手柄长按 LB+RB",
+                    "立即读档并直接重新进入当前战斗/节点，无需重新选地图。\n快捷键：F9 / 手柄 LB + 长按 RB",
                     () => QuickSLModule.Instance?.TryQuickSL(QuickSLMode.RestartCurrentNode));
 
                 // Create Icon 2: SL & Return to Map (Re-pick node)
@@ -82,7 +82,7 @@ namespace DiceomancerGamepad.UI
                     "ModQuickSLMapButton",
                     VanillaArtFactory.GetTopBarSLMapIconSprite(),
                     "SL 并重选节点（返回地图）",
-                    "重新加载存档并停留在地图界面，方便重新选择路线。\n快捷键：F8",
+                    "重新加载存档并停留在地图界面，方便重新选择路线。\n快捷键：F8 / 手柄 LB + 长按 LT",
                     () => QuickSLModule.Instance?.TryQuickSL(QuickSLMode.ReturnToMap));
 
                 PositionAfterGoldPill(uiManager.topHeader, targetParent, template.GetComponent<RectTransform>(), _topSLBattleButton.GetComponent<RectTransform>(), _topSLMapButton.GetComponent<RectTransform>());
@@ -131,8 +131,14 @@ namespace DiceomancerGamepad.UI
             string tooltipDesc,
             Action onClick)
         {
-            GameObject clone = UnityEngine.Object.Instantiate(template.gameObject, parent);
+            // Instantiate inside template's original parent first so RectTransform hierarchy matches,
+            // then reparent cleanly while preserving exact visual world size.
+            GameObject clone = UnityEngine.Object.Instantiate(template.gameObject, template.transform.parent);
             clone.name = objName;
+            if (parent != template.transform.parent)
+            {
+                clone.transform.SetParent(parent, worldPositionStays: true);
+            }
 
             var oldTopIcon = clone.GetComponent<TopIconButton>();
             TooltipTrigger trigger = clone.GetComponentInChildren<TooltipTrigger>(true);
@@ -158,8 +164,8 @@ namespace DiceomancerGamepad.UI
                 var fg = new GameObject("SLIcon");
                 fg.transform.SetParent(clone.transform, false);
                 var fgRect = fg.AddComponent<RectTransform>();
-                fgRect.anchorMin = new Vector2(0.14f, 0.14f);
-                fgRect.anchorMax = new Vector2(0.86f, 0.86f);
+                fgRect.anchorMin = new Vector2(0.16f, 0.16f);
+                fgRect.anchorMax = new Vector2(0.84f, 0.84f);
                 fgRect.offsetMin = Vector2.zero;
                 fgRect.offsetMax = Vector2.zero;
                 var fgImg = fg.AddComponent<Image>();
@@ -184,42 +190,56 @@ namespace DiceomancerGamepad.UI
 
         private static void PositionAfterGoldPill(Transform topHeader, Transform targetParent, RectTransform templateRt, RectTransform btn1Rt, RectTransform btn2Rt)
         {
+            var parentRt = targetParent as RectTransform;
+
+            // Measure the EXACT rendered width & height of the vanilla circular TopIconButton in targetParent's local space!
+            Vector3[] corners = new Vector3[4];
+            float exactLocalW = 64f;
+            float exactLocalH = 64f;
+            float rowCenterY = 0f;
+
+            if (parentRt != null && templateRt != null)
+            {
+                templateRt.GetWorldCorners(corners);
+                Vector3 bl = parentRt.InverseTransformPoint(corners[0]);
+                Vector3 tr = parentRt.InverseTransformPoint(corners[2]);
+                exactLocalW = Mathf.Max(24f, Mathf.Abs(tr.x - bl.x));
+                exactLocalH = Mathf.Max(24f, Mathf.Abs(tr.y - bl.y));
+                rowCenterY = (bl.y + tr.y) * 0.5f;
+
+                // Match exact rendered scale so our buttons are pixel-for-pixel identical in diameter to vanilla buttons!
+                MatchRenderedScale(btn1Rt, templateRt, parentRt);
+                MatchRenderedScale(btn2Rt, templateRt, parentRt);
+            }
+
             // Case 1: targetParent has a HorizontalLayoutGroup -> put both buttons at the very end (after Gold pill!)
             var layout = targetParent.GetComponent<HorizontalLayoutGroup>();
             if (layout != null)
             {
                 btn1Rt.SetAsLastSibling();
                 btn2Rt.SetAsLastSibling();
-                LayoutRebuilder.ForceRebuildLayoutImmediate(targetParent as RectTransform);
+                LayoutRebuilder.ForceRebuildLayoutImmediate(parentRt);
                 return;
             }
 
-            // Case 2: Manual / mixed layout -> measure the actual rightmost edge of all visible header items (including Gold pill!)
-            var parentRt = targetParent as RectTransform;
             if (parentRt == null) return;
 
             float maxLocalRight = float.MinValue;
-            float rowCenterY = templateRt != null ? GetLocalCenterY(parentRt, templateRt) : 0f;
-            float btnWidth = templateRt != null && templateRt.rect.width > 10f ? templateRt.rect.width : 68f;
-            float btnHeight = templateRt != null && templateRt.rect.height > 10f ? templateRt.rect.height : 68f;
 
             // Measure every active Image/RectTransform in topHeader that sits on the top-left strip (excluding our new clones)
             var rects = topHeader.GetComponentsInChildren<RectTransform>(false);
-            Vector3[] corners = new Vector3[4];
             foreach (var r in rects)
             {
                 if (r == null || r == topHeader || r == parentRt) continue;
                 if (r == btn1Rt || r == btn2Rt || r.IsChildOf(btn1Rt) || r.IsChildOf(btn2Rt)) continue;
                 if (r.GetComponent<Image>() == null) continue;
-                // Skip wide background banners spanning almost the whole screen
                 if (r.rect.width > 600f) continue;
 
                 r.GetWorldCorners(corners);
                 Vector3 topRightLocal = parentRt.InverseTransformPoint(corners[2]);
                 Vector3 bottomLeftLocal = parentRt.InverseTransformPoint(corners[0]);
                 float cy = (topRightLocal.y + bottomLeftLocal.y) * 0.5f;
-                // Only consider items roughly on the same horizontal bar as the top buttons
-                if (Mathf.Abs(cy - rowCenterY) < btnHeight * 1.5f)
+                if (Mathf.Abs(cy - rowCenterY) < exactLocalH * 1.4f)
                 {
                     if (topRightLocal.x > maxLocalRight)
                     {
@@ -234,28 +254,20 @@ namespace DiceomancerGamepad.UI
                 maxLocalRight = parentRt.InverseTransformPoint(corners[2]).x;
             }
 
-            float gap = 14f;
-            PlaceAtParentLocalPos(parentRt, btn1Rt, new Vector2(maxLocalRight + gap + btnWidth * 0.5f, rowCenterY), templateRt);
-            PlaceAtParentLocalPos(parentRt, btn2Rt, new Vector2(maxLocalRight + gap + btnWidth * 1.5f + gap, rowCenterY), templateRt);
+            float gap = Mathf.Max(10f, exactLocalW * 0.16f);
+            btn1Rt.localPosition = new Vector3(maxLocalRight + gap + exactLocalW * 0.5f, rowCenterY, 0f);
+            btn2Rt.localPosition = new Vector3(maxLocalRight + gap + exactLocalW * 1.5f + gap, rowCenterY, 0f);
         }
 
-        private static float GetLocalCenterY(RectTransform parentRt, RectTransform child)
+        private static void MatchRenderedScale(RectTransform cloneRt, RectTransform templateRt, RectTransform parentRt)
         {
-            Vector3[] corners = new Vector3[4];
-            child.GetWorldCorners(corners);
-            Vector3 c0 = parentRt.InverseTransformPoint(corners[0]);
-            Vector3 c2 = parentRt.InverseTransformPoint(corners[2]);
-            return (c0.y + c2.y) * 0.5f;
-        }
-
-        private static void PlaceAtParentLocalPos(RectTransform parentRt, RectTransform target, Vector2 localCenter, RectTransform templateRt)
-        {
-            if (templateRt != null)
-            {
-                target.sizeDelta = templateRt.sizeDelta;
-                target.localScale = templateRt.localScale;
-            }
-            target.localPosition = new Vector3(localCenter.x, localCenter.y, 0f);
+            if (cloneRt == null || templateRt == null || parentRt == null) return;
+            cloneRt.sizeDelta = templateRt.sizeDelta;
+            Vector3 tplLossy = templateRt.lossyScale;
+            Vector3 parLossy = parentRt.lossyScale;
+            float sx = Mathf.Abs(parLossy.x) > 0.0001f ? tplLossy.x / parLossy.x : 1f;
+            float sy = Mathf.Abs(parLossy.y) > 0.0001f ? tplLossy.y / parLossy.y : 1f;
+            cloneRt.localScale = new Vector3(sx, sy, 1f);
         }
 
         public static void OnPauseMenuShow(PauseMenu pauseMenu)

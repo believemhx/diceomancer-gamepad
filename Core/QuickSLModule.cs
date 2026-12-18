@@ -50,7 +50,8 @@ namespace DiceomancerGamepad.Core
         private static readonly System.Reflection.FieldInfo LlTransitStateField =
             AccessTools.Field(typeof(LevelLoader), "_transitState");
 
-        private float _holdTimer;
+        private float _holdBattleTimer;
+        private float _holdMapTimer;
         private float _lastSLTime = -10f;
         private bool _triggeredDuringCurrentHold;
         private bool _isReloading;
@@ -61,8 +62,7 @@ namespace DiceomancerGamepad.Core
         public static bool SuppressTransitionWipes { get; private set; }
         private static float _suppressUntilUnscaledTime;
 
-        public bool IsHoldingSLCombo => _holdTimer > 0.01f && !_triggeredDuringCurrentHold;
-        public float HoldProgress => Mathf.Clamp01(_holdTimer / Mathf.Max(0.2f, ModConfig.QuickSLGamepadHoldSeconds.Value));
+        public bool IsHoldingSLCombo => (_holdBattleTimer > 0.01f || _holdMapTimer > 0.01f) && !_triggeredDuringCurrentHold;
 
         public static bool ShouldSuppressWipeNow()
         {
@@ -115,35 +115,62 @@ namespace DiceomancerGamepad.Core
         {
             if (!ModConfig.EnableQuickSL.Value || _isReloading)
             {
-                _holdTimer = 0f;
+                ResetHoldUI();
                 return;
             }
 
-            bool comboHeld = input.Connected && input.LBHeld && input.RBHeld;
-            if (!comboHeld)
+            bool battleCombo = input.Connected && input.LBHeld && input.RBHeld;
+            bool mapCombo = input.Connected && input.LBHeld && input.LTHeld && !battleCombo;
+
+            if (!battleCombo && !mapCombo)
             {
-                if (_holdTimer > 0f && !_triggeredDuringCurrentHold)
-                {
-                    PromptHUD.Instance?.HideProgressToast();
-                }
-                _holdTimer = 0f;
+                ResetHoldUI();
                 _triggeredDuringCurrentHold = false;
                 return;
             }
 
             if (_triggeredDuringCurrentHold) return;
 
-            _holdTimer += unscaledDt;
-            float target = Mathf.Max(0.2f, ModConfig.QuickSLGamepadHoldSeconds.Value);
-            float progress = Mathf.Clamp01(_holdTimer / target);
-            PromptHUD.Instance?.ShowProgressToast("长按 LB+RB 极速重开本场...", progress);
+            float target = Mathf.Max(0.25f, ModConfig.QuickSLGamepadHoldSeconds.Value);
 
-            if (_holdTimer >= target)
+            if (battleCombo)
             {
-                _triggeredDuringCurrentHold = true;
-                PromptHUD.Instance?.HideProgressToast();
-                TryQuickSL(QuickSLMode.RestartCurrentNode);
+                _holdMapTimer = 0f;
+                _holdBattleTimer += unscaledDt;
+                float progress = Mathf.Clamp01(_holdBattleTimer / target);
+                PromptHUD.Instance?.ShowRadialHold(XboxIcon.RB, "极速重开本场 SL", progress);
+
+                if (_holdBattleTimer >= target)
+                {
+                    _triggeredDuringCurrentHold = true;
+                    PromptHUD.Instance?.HideRadialHold();
+                    TryQuickSL(QuickSLMode.RestartCurrentNode);
+                }
             }
+            else if (mapCombo)
+            {
+                _holdBattleTimer = 0f;
+                _holdMapTimer += unscaledDt;
+                float progress = Mathf.Clamp01(_holdMapTimer / target);
+                PromptHUD.Instance?.ShowRadialHold(XboxIcon.LT, "返回地图重选节点", progress);
+
+                if (_holdMapTimer >= target)
+                {
+                    _triggeredDuringCurrentHold = true;
+                    PromptHUD.Instance?.HideRadialHold();
+                    TryQuickSL(QuickSLMode.ReturnToMap);
+                }
+            }
+        }
+
+        private void ResetHoldUI()
+        {
+            if (_holdBattleTimer > 0f || _holdMapTimer > 0f)
+            {
+                PromptHUD.Instance?.HideRadialHold();
+            }
+            _holdBattleTimer = 0f;
+            _holdMapTimer = 0f;
         }
 
         public bool CanQuickSL(out string reason)

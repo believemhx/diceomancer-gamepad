@@ -75,10 +75,7 @@ namespace DiceomancerGamepad.Navigation
                 _lastVisualCard = null;
                 _lastVisualHandCount = -1;
                 PromptHUD.Instance?.HideFocusFrame();
-                PromptHUD.Instance?.SetPrompts(
-                    new PromptEntry(XboxIcon.Menu, "菜单"),
-                    new PromptEntry(XboxIcon.RS, "虚拟指针")
-                );
+                PromptHUD.Instance?.HideCardTopPrompts();
                 return;
             }
 
@@ -93,25 +90,7 @@ namespace DiceomancerGamepad.Navigation
                     }
                 }
 
-                if (input.LBTap)
-                {
-                    OpenDrawPile(cm, um);
-                    return;
-                }
-
-                if (input.RBTap)
-                {
-                    OpenDiscardPile(cm, um);
-                    return;
-                }
-
-                if (input.LTDown)
-                {
-                    um.PlayerDeckButton();
-                    return;
-                }
-
-                // End Turn via RT
+                // End Turn via RT (with optional radial hold ring)
                 if (HandleEndTurn(input, dt))
                 {
                     return;
@@ -136,11 +115,12 @@ namespace DiceomancerGamepad.Navigation
         {
             var hand = cm.cardHand;
 
-            // Press D-Pad Up to inspect / activate active relics (including The One Dice & other active relics)
-            if (input.NavPulse.y > 0 && RelicManager.Instance != null && RelicManager.Instance.activatedRelics.Count > 0)
+            // Press D-Pad Up or RB tap to inspect / activate active relics
+            if ((input.NavPulse.y > 0 || input.RBTap) && RelicManager.Instance != null && RelicManager.Instance.activatedRelics.Count > 0)
             {
                 cs.ReleaseHighlightCard();
                 RestoreHandPositions(cm);
+                PromptHUD.Instance?.HideCardTopPrompts();
                 _subMode = SubMode.ActiveRelics;
                 _relicIndex = Mathf.Clamp(_relicIndex, 0, RelicManager.Instance.activatedRelics.Count - 1);
                 return;
@@ -149,13 +129,7 @@ namespace DiceomancerGamepad.Navigation
             if (hand == null || hand.Count == 0)
             {
                 PromptHUD.Instance?.HideFocusFrame();
-                PromptHUD.Instance?.SetPrompts(
-                    new PromptEntry(XboxIcon.Y, "唯一骰子"),
-                    new PromptEntry(XboxIcon.RT, "结束回合"),
-                    new PromptEntry(XboxIcon.LB, "抽牌堆"),
-                    new PromptEntry(XboxIcon.RB, "弃牌堆"),
-                    new PromptEntry(XboxIcon.View, "地图")
-                );
+                PromptHUD.Instance?.HideCardTopPrompts();
                 return;
             }
 
@@ -174,35 +148,24 @@ namespace DiceomancerGamepad.Navigation
                 ApplyHandCardFocusVisual(cs, hand, _handIndex);
             }
 
-            // Show focus frame on focused card
-            PromptHUD.Instance?.ShowFocusAtWorldPoint(focusedCard.transform.position, new Vector2(185f, 255f), XboxIcon.A);
+            // Golden focus frame around card (no bottom-blocking badge), plus sleek [A] 打出 / [X] 转法力 pill right ABOVE card top!
+            PromptHUD.Instance?.ShowFocusAtWorldPoint(focusedCard.transform.position, new Vector2(185f, 255f), badge: null);
 
-            // Update bottom prompt bar
             bool canConvert = ManaConverter.Instance != null && ManaConverter.Instance.CanCardBeConvertedIntoMana(focusedCard, false).canBeConverted;
             if (canConvert)
             {
-                PromptHUD.Instance?.SetPrompts(
-                    new PromptEntry(XboxIcon.DPadLR, "选牌"),
-                    new PromptEntry(XboxIcon.A, "出牌"),
-                    new PromptEntry(XboxIcon.X, "转法力"),
-                    new PromptEntry(XboxIcon.Y, "唯一骰子"),
-                    new PromptEntry(XboxIcon.RT, "结束回合"),
-                    new PromptEntry(XboxIcon.LB, "抽牌"),
-                    new PromptEntry(XboxIcon.RB, "弃牌"),
-                    new PromptEntry(XboxIcon.DPadUD, "遗物")
-                );
+                PromptHUD.Instance?.ShowCardTopPrompts(
+                    focusedCard.transform.position,
+                    146f,
+                    new PromptEntry(XboxIcon.A, "打出"),
+                    new PromptEntry(XboxIcon.X, "转法力"));
             }
             else
             {
-                PromptHUD.Instance?.SetPrompts(
-                    new PromptEntry(XboxIcon.DPadLR, "选牌"),
-                    new PromptEntry(XboxIcon.A, "出牌"),
-                    new PromptEntry(XboxIcon.Y, "唯一骰子"),
-                    new PromptEntry(XboxIcon.RT, "结束回合"),
-                    new PromptEntry(XboxIcon.LB, "抽牌"),
-                    new PromptEntry(XboxIcon.RB, "弃牌"),
-                    new PromptEntry(XboxIcon.DPadUD, "遗物")
-                );
+                PromptHUD.Instance?.ShowCardTopPrompts(
+                    focusedCard.transform.position,
+                    146f,
+                    new PromptEntry(XboxIcon.A, "打出"));
             }
 
             // A: Play card (or enter target selection if targeted)
@@ -299,12 +262,12 @@ namespace DiceomancerGamepad.Navigation
             CharacterEnemy target = enemies[_enemyIndex];
             UpdateTargetingVisual(cs, target);
 
-            PromptHUD.Instance?.ShowFocusAtWorldPoint(target.transform.position + new Vector3(0f, 0.3f, 0f), new Vector2(180f, 180f), XboxIcon.A);
-            PromptHUD.Instance?.SetPrompts(
-                new PromptEntry(XboxIcon.DPadLR, "切换目标"),
+            PromptHUD.Instance?.ShowFocusAtWorldPoint(target.transform.position + new Vector3(0f, 0.3f, 0f), new Vector2(180f, 180f), badge: null);
+            PromptHUD.Instance?.ShowCardTopPrompts(
+                target.transform.position + new Vector3(0f, 0.3f, 0f),
+                112f,
                 new PromptEntry(XboxIcon.A, "确认打出"),
-                new PromptEntry(XboxIcon.B, "取消")
-            );
+                new PromptEntry(XboxIcon.B, "取消"));
 
             if (input.ADown)
             {
@@ -490,11 +453,11 @@ namespace DiceomancerGamepad.Navigation
                 if (_endTurnTriggeredOnHold) return false;
                 _endTurnHoldTimer += dt;
                 float p = Mathf.Clamp01(_endTurnHoldTimer / 0.35f);
-                PromptHUD.Instance?.ShowProgressToast("长按结束回合...", p);
+                PromptHUD.Instance?.ShowRadialHold(XboxIcon.RT, "长按结束回合", p);
                 if (_endTurnHoldTimer >= 0.35f)
                 {
                     _endTurnTriggeredOnHold = true;
-                    PromptHUD.Instance?.HideProgressToast();
+                    PromptHUD.Instance?.HideRadialHold();
                     CardSelector.Instance?.ReleaseHighlightCard();
                     bm.SendEndTurnCommand();
                     return true;
@@ -504,7 +467,7 @@ namespace DiceomancerGamepad.Navigation
             {
                 _endTurnHoldTimer = 0f;
                 _endTurnTriggeredOnHold = false;
-                PromptHUD.Instance?.HideProgressToast();
+                PromptHUD.Instance?.HideRadialHold();
             }
             return false;
         }
@@ -527,7 +490,7 @@ namespace DiceomancerGamepad.Navigation
             return false;
         }
 
-        private void OpenDrawPile(CardManager cm, UIManager um)
+        public static void OpenDrawPile(CardManager cm, UIManager um)
         {
             var dp = ReflectionHelpers.GetDrawPile(cm);
             CardBase[] cards = dp != null ? dp.GetCardLibraryByDefaultOrder() : cm.GetCardLibrary();
@@ -542,7 +505,7 @@ namespace DiceomancerGamepad.Navigation
             }
         }
 
-        private void OpenDiscardPile(CardManager cm, UIManager um)
+        public static void OpenDiscardPile(CardManager cm, UIManager um)
         {
             CardBase[] cards = cm.GetCardGrave();
             if (cards != null && cards.Length > 0)
@@ -581,7 +544,7 @@ namespace DiceomancerGamepad.Navigation
                     }
                 }
 
-                // [Y] badge near The One Dice if ready
+                // [Y] badge near The One Dice
                 if (RelicManager.Instance != null)
                 {
                     var (hasDice, holder) = RelicManager.Instance.HasCertainRelic("TheOneDice");
@@ -589,19 +552,6 @@ namespace DiceomancerGamepad.Navigation
                     {
                         hud.PlaceInlineBadgeWorld(holder.transform.position, XboxIcon.Y, new Vector2(30f, -24f));
                     }
-                }
-
-                // [LB] / [RB] on Draw / Discard piles
-                var drawPile = ReflectionHelpers.GetDrawPile(cm);
-                if (drawPile != null && drawPile.gameObject.activeInHierarchy)
-                {
-                    hud.PlaceInlineBadgeWorld(drawPile.transform.position, XboxIcon.LB, new Vector2(0f, 44f));
-                }
-
-                var discardPile = ReflectionHelpers.GetDiscardPile(cm);
-                if (discardPile != null && discardPile.gameObject.activeInHierarchy)
-                {
-                    hud.PlaceInlineBadgeWorld(discardPile.transform.position, XboxIcon.RB, new Vector2(0f, 44f));
                 }
             }
 

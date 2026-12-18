@@ -447,43 +447,43 @@ namespace DiceomancerGamepad.UI
             v.childForceExpandWidth = true;
             v.childForceExpandHeight = false;
 
-            // Group 1: Global Shortcuts
-            BuildBindingSection(_keyPreviewPage.transform, tmpFont, unityFont, "全局快捷键", 136f, new[]
+            // Group 1: LB Function Modifier Combos (Hold LB to view live overlay!)
+            BuildBindingSection(_keyPreviewPage.transform, tmpFont, unityFont, "LB 功能键组合（按住 LB 随时浮现顶部提示）", 166f, new[]
             {
-                (XboxIcon.Menu, "打开 / 关闭暂停菜单"),
-                (XboxIcon.View, "打开 / 关闭大地图"),
-                (XboxIcon.RS, "虚拟指针（A/RT拖拽，LT右键）"),
-                (XboxIcon.LS, "按下锁定 / 解锁详情悬浮窗"),
-                (XboxIcon.LB, "长按 LB+RB 极速重开本场战斗"),
-                (XboxIcon.RB, "LB+Menu 打开本设置面板")
+                (XboxIcon.X, "LB + X：查看抽牌堆"),
+                (XboxIcon.B, "LB + B：查看弃牌堆"),
+                (XboxIcon.Y, "LB + Y：查看完整牌库"),
+                (XboxIcon.A, "LB + A：打开 / 关闭图鉴"),
+                (XboxIcon.RB, "LB + 长按 RB：极速重开本场 SL"),
+                (XboxIcon.LT, "LB + 长按 LT：SL 并返回地图"),
+                (XboxIcon.Menu, "LB + Menu：打开 / 关闭本设置"),
+                (XboxIcon.DPadLR, "改数中 LB+左右：拉起手牌改数")
             });
 
             // Group 2: Battle Controls
-            BuildBindingSection(_keyPreviewPage.transform, tmpFont, unityFont, "战斗核心操作", 196f, new[]
+            BuildBindingSection(_keyPreviewPage.transform, tmpFont, unityFont, "战斗核心操作", 166f, new[]
             {
                 (XboxIcon.DPadLR, "左右切换手牌"),
-                (XboxIcon.A, "出牌 / 确认指向目标"),
+                (XboxIcon.A, "打出卡牌 / 确认指向目标"),
                 (XboxIcon.X, "当前手牌一键转为法力"),
                 (XboxIcon.Y, "一键发动「唯一骰子」"),
-                (XboxIcon.RT, "结束回合"),
-                (XboxIcon.LB, "查看抽牌堆"),
-                (XboxIcon.RB, "查看弃牌堆"),
-                (XboxIcon.LT, "查看完整牌库"),
-                (XboxIcon.DPadUD, "上键切主动遗物 / B取消瞄准"),
-                (XboxIcon.B, "取消瞄准 / 关闭弹窗")
+                (XboxIcon.RT, "结束回合（可选长按蓄力环）"),
+                (XboxIcon.RB, "切换主动遗物栏 / 拉手牌"),
+                (XboxIcon.B, "取消瞄准 / 关闭弹窗"),
+                (XboxIcon.LS, "按下锁定 / 解锁详情悬浮窗")
             });
 
-            // Group 3: Dice Alter & Non-Battle
-            BuildBindingSection(_keyPreviewPage.transform, tmpFont, unityFont, "骰子改数 / 地图 / 商店 / 选牌", 166f, new[]
+            // Group 3: Dice Alter, Map, Store & Virtual Cursor
+            BuildBindingSection(_keyPreviewPage.transform, tmpFont, unityFont, "骰子改数 / 地图 / 商店 / 指针", 166f, new[]
             {
-                (XboxIcon.DPad, "二维方向跳选屏幕任意数字/商品"),
-                (XboxIcon.A, "修改数字 / 购买 / 前往节点 / 过对话"),
-                (XboxIcon.LB, "改数中：拉起左手牌改卡面数字"),
-                (XboxIcon.RB, "改数中：拉起右手牌改卡面数字"),
+                (XboxIcon.DPad, "二维跳选屏幕数字 / 路线 / 商品"),
+                (XboxIcon.A, "修改数字 / 前往 / 购买 / 过对话"),
+                (XboxIcon.View, "打开 / 关闭大地图"),
+                (XboxIcon.Menu, "打开 / 关闭暂停菜单"),
                 (XboxIcon.LT, "大地图左移 / 虚拟指针右键"),
                 (XboxIcon.RT, "大地图右移 / 虚拟指针左键"),
                 (XboxIcon.X, "地图休整 / 商店刷新 / 选牌提交"),
-                (XboxIcon.B, "收回手牌 / 取消改数 / 离开商店")
+                (XboxIcon.RS, "右摇杆呼出虚拟指针（A拖拽）")
             });
 
             // Bottom return button

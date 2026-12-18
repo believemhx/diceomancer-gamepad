@@ -17,8 +17,13 @@ namespace DiceomancerGamepad.UI
     }
 
     /// <summary>
-    /// Renders Xbox button prompt bar, floating focus highlight frame,
-    /// inline world/UI badges, virtual cursor reticle, and Quick SL toast/progress bar.
+    /// Clutter-free Xbox HUD:
+    /// - NO bottom bar obstructing hand cards!
+    /// - Floating top-of-card action pill (e.g. [A] 出牌  [X] 转法力 above the focused card)
+    /// - On-demand LB Function Layer overlay (shown cleanly near top-center only while holding LB)
+    /// - Tiny unobtrusive [LB] 功能键 indicator in top-right corner
+    /// - 360° Radial Hold-Charge Ring for every hold-to-trigger action (LB+RB, LB+LT, RT hold)
+    /// - Golden focus highlight frame & inline world badges
     /// </summary>
     public class PromptHUD : MonoBehaviour
     {
@@ -26,15 +31,27 @@ namespace DiceomancerGamepad.UI
 
         private Canvas _canvas;
         private RectTransform _canvasRect;
-
-        // Bottom prompt bar
-        private CanvasGroup _barGroup;
-        private RectTransform _barContainer;
-        private readonly List<GameObject> _barItems = new List<GameObject>();
-        private PromptEntry[] _lastPrompts = System.Array.Empty<PromptEntry>();
         private bool _promptsVisible;
 
-        // Focus highlight frame
+        // 1. On-demand LB Function Layer Overlay (top-center, ONLY shown while holding LB)
+        private CanvasGroup _lbOverlayGroup;
+        private RectTransform _lbOverlayContainer;
+        private readonly List<GameObject> _lbItems = new List<GameObject>();
+        private PromptEntry[] _lastLBPrompts = System.Array.Empty<PromptEntry>();
+        private bool _lbOverlayOpen;
+
+        // 2. Tiny subtle [LB] 功能键 hint badge in top-right corner (never blocks cards!)
+        private CanvasGroup _cornerHintGroup;
+
+        // 3. Floating Card-Top Action Pill (e.g. [A] 出牌  [X] 转法力 right above focused card)
+        private RectTransform _cardTopPill;
+        private RectTransform _cardTopContent;
+        private readonly List<GameObject> _cardTopItems = new List<GameObject>();
+        private PromptEntry[] _lastCardTopPrompts = System.Array.Empty<PromptEntry>();
+        private bool _cardTopActive;
+        private Vector2 _cardTopTargetPos;
+
+        // 4. Focus Highlight Frame
         private RectTransform _focusFrame;
         private Image _focusFrameImage;
         private RectTransform _focusBadge;
@@ -43,20 +60,25 @@ namespace DiceomancerGamepad.UI
         private Vector2 _focusTargetPos;
         private Vector2 _focusTargetSize;
 
-        // Inline badges (up to 6 simultaneous badges for EndTurn / Dice / Piles / etc.)
+        // 5. Inline World/UI Key Badges
         private readonly List<InlineBadgeSlot> _inlineBadges = new List<InlineBadgeSlot>();
         private int _usedInlineBadges;
 
-        // Virtual cursor reticle
+        // 6. 360° Radial Hold-Charge Ring
+        private GameObject _holdRingRoot;
+        private RectTransform _holdRingRect;
+        private Image _holdRingFill;
+        private Image _holdRingCenterIcon;
+        private Text _holdRingLabel;
+        private bool _holdRingActive;
+
+        // 7. Virtual Cursor Reticle
         private RectTransform _cursorReticle;
 
-        // Toast & progress bar
+        // 8. Top-Center Toast Notification
         private GameObject _toastObj;
         private Text _toastText;
-        private Image _toastProgressFill;
-        private GameObject _toastProgressBg;
         private float _toastTimer;
-        private bool _isProgressToastActive;
 
         private class InlineBadgeSlot
         {
@@ -87,36 +109,39 @@ namespace DiceomancerGamepad.UI
 
             _canvasRect = go.GetComponent<RectTransform>();
 
-            BuildBottomBar(go.transform);
+            BuildLBFunctionOverlay(go.transform);
+            BuildCornerLBHint(go.transform);
+            BuildCardTopPill(go.transform);
             BuildFocusFrame(go.transform);
             BuildInlineBadges(go.transform);
+            BuildRadialHoldRing(go.transform);
             BuildToast(go.transform);
             BuildCursorReticle(go.transform);
         }
 
-        private void BuildBottomBar(Transform parent)
+        private void BuildLBFunctionOverlay(Transform parent)
         {
-            var barGo = new GameObject("BottomPromptBar");
+            var barGo = new GameObject("LBFunctionOverlay");
             barGo.transform.SetParent(parent, false);
             var rect = barGo.AddComponent<RectTransform>();
-            rect.anchorMin = new Vector2(0.5f, 0f);
-            rect.anchorMax = new Vector2(0.5f, 0f);
-            rect.pivot = new Vector2(0.5f, 0f);
-            rect.anchoredPosition = new Vector2(0f, 14f);
+            rect.anchorMin = new Vector2(0.5f, 1f);
+            rect.anchorMax = new Vector2(0.5f, 1f);
+            rect.pivot = new Vector2(0.5f, 1f);
+            rect.anchoredPosition = new Vector2(0f, -86f);
 
             var bg = barGo.AddComponent<Image>();
             bg.sprite = XboxIconFactory.GetPillBgSprite();
             bg.type = Image.Type.Sliced;
             bg.raycastTarget = false;
 
-            _barGroup = barGo.AddComponent<CanvasGroup>();
-            _barGroup.blocksRaycasts = false;
-            _barGroup.interactable = false;
-            _barGroup.alpha = 0f;
+            _lbOverlayGroup = barGo.AddComponent<CanvasGroup>();
+            _lbOverlayGroup.blocksRaycasts = false;
+            _lbOverlayGroup.interactable = false;
+            _lbOverlayGroup.alpha = 0f;
 
             var layout = barGo.AddComponent<HorizontalLayoutGroup>();
-            layout.padding = new RectOffset(22, 22, 8, 8);
-            layout.spacing = 22f;
+            layout.padding = new RectOffset(22, 22, 10, 10);
+            layout.spacing = 20f;
             layout.childAlignment = TextAnchor.MiddleCenter;
             layout.childControlWidth = true;
             layout.childControlHeight = true;
@@ -127,7 +152,93 @@ namespace DiceomancerGamepad.UI
             fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
             fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            _barContainer = rect;
+            _lbOverlayContainer = rect;
+        }
+
+        private void BuildCornerLBHint(Transform parent)
+        {
+            var go = new GameObject("CornerLBHint");
+            go.transform.SetParent(parent, false);
+            var rect = go.AddComponent<RectTransform>();
+            rect.anchorMin = new Vector2(1f, 1f);
+            rect.anchorMax = new Vector2(1f, 1f);
+            rect.pivot = new Vector2(1f, 1f);
+            rect.anchoredPosition = new Vector2(-18f, -16f);
+
+            var bg = go.AddComponent<Image>();
+            bg.sprite = XboxIconFactory.GetPillBgSprite();
+            bg.type = Image.Type.Sliced;
+            bg.color = new Color(1f, 1f, 1f, 0.78f);
+            bg.raycastTarget = false;
+
+            _cornerHintGroup = go.AddComponent<CanvasGroup>();
+            _cornerHintGroup.blocksRaycasts = false;
+            _cornerHintGroup.interactable = false;
+            _cornerHintGroup.alpha = 0f;
+
+            var h = go.AddComponent<HorizontalLayoutGroup>();
+            h.padding = new RectOffset(12, 14, 5, 5);
+            h.spacing = 7f;
+            h.childAlignment = TextAnchor.MiddleCenter;
+            h.childControlWidth = true;
+            h.childControlHeight = true;
+            h.childForceExpandWidth = false;
+
+            var fitter = go.AddComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            var iconGo = new GameObject("Icon");
+            iconGo.transform.SetParent(go.transform, false);
+            var img = iconGo.AddComponent<Image>();
+            img.sprite = XboxIconFactory.GetIcon(XboxIcon.LB);
+            img.preserveAspect = true;
+            img.raycastTarget = false;
+            var ile = iconGo.AddComponent<LayoutElement>();
+            ile.preferredWidth = 38f;
+            ile.preferredHeight = 24f;
+
+            var txtGo = new GameObject("Label");
+            txtGo.transform.SetParent(go.transform, false);
+            var txt = txtGo.AddComponent<Text>();
+            txt.font = ChineseFontHelper.GetUnityFont();
+            txt.fontSize = 17;
+            txt.fontStyle = FontStyle.Bold;
+            txt.text = "按住功能键";
+            txt.color = new Color(0.96f, 0.94f, 0.88f, 0.92f);
+            txt.alignment = TextAnchor.MiddleLeft;
+            txt.raycastTarget = false;
+        }
+
+        private void BuildCardTopPill(Transform parent)
+        {
+            var go = new GameObject("CardTopActionPill");
+            go.transform.SetParent(parent, false);
+            _cardTopPill = go.AddComponent<RectTransform>();
+            _cardTopPill.anchorMin = Vector2.zero;
+            _cardTopPill.anchorMax = Vector2.zero;
+            _cardTopPill.pivot = new Vector2(0.5f, 0f);
+
+            var bg = go.AddComponent<Image>();
+            bg.sprite = XboxIconFactory.GetPillBgSprite();
+            bg.type = Image.Type.Sliced;
+            bg.raycastTarget = false;
+
+            var layout = go.AddComponent<HorizontalLayoutGroup>();
+            layout.padding = new RectOffset(14, 14, 6, 6);
+            layout.spacing = 14f;
+            layout.childAlignment = TextAnchor.MiddleCenter;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = false;
+
+            var fitter = go.AddComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            _cardTopContent = _cardTopPill;
+            go.SetActive(false);
         }
 
         private void BuildFocusFrame(Transform parent)
@@ -144,15 +255,15 @@ namespace DiceomancerGamepad.UI
             _focusFrameImage.type = Image.Type.Sliced;
             _focusFrameImage.raycastTarget = false;
 
-            // Floating badge attached to bottom-right of focus frame
+            // Floating badge attached cleanly to top-right corner of focus frame (never blocks bottom text!)
             var badgeGo = new GameObject("FocusBadge");
             badgeGo.transform.SetParent(go.transform, false);
             _focusBadge = badgeGo.AddComponent<RectTransform>();
-            _focusBadge.anchorMin = new Vector2(1f, 0f);
-            _focusBadge.anchorMax = new Vector2(1f, 0f);
+            _focusBadge.anchorMin = new Vector2(1f, 1f);
+            _focusBadge.anchorMax = new Vector2(1f, 1f);
             _focusBadge.pivot = new Vector2(0.5f, 0.5f);
-            _focusBadge.anchoredPosition = new Vector2(-4f, 4f);
-            _focusBadge.sizeDelta = new Vector2(34f, 34f);
+            _focusBadge.anchoredPosition = new Vector2(-4f, -4f);
+            _focusBadge.sizeDelta = new Vector2(32f, 32f);
 
             _focusBadgeIcon = badgeGo.AddComponent<Image>();
             _focusBadgeIcon.sprite = XboxIconFactory.GetIcon(XboxIcon.A);
@@ -179,13 +290,107 @@ namespace DiceomancerGamepad.UI
                 img.raycastTarget = false;
                 go.SetActive(false);
 
-                _inlineBadges.Add(new InlineBadgeSlot
-                {
-                    Root = go,
-                    Rect = rect,
-                    Icon = img
-                });
+                _inlineBadges.Add(new InlineBadgeSlot { Root = go, Rect = rect, Icon = img });
             }
+        }
+
+        private void BuildRadialHoldRing(Transform parent)
+        {
+            _holdRingRoot = new GameObject("RadialHoldChargeWidget");
+            _holdRingRoot.transform.SetParent(parent, false);
+            _holdRingRect = _holdRingRoot.AddComponent<RectTransform>();
+            _holdRingRect.anchorMin = new Vector2(0.5f, 0.5f);
+            _holdRingRect.anchorMax = new Vector2(0.5f, 0.5f);
+            _holdRingRect.pivot = new Vector2(0.5f, 0.5f);
+            _holdRingRect.anchoredPosition = new Vector2(0f, 150f);
+            _holdRingRect.sizeDelta = new Vector2(260f, 150f);
+
+            // Dark circular backdrop
+            var circleGo = new GameObject("CircleBg");
+            circleGo.transform.SetParent(_holdRingRoot.transform, false);
+            var cRt = circleGo.AddComponent<RectTransform>();
+            cRt.anchorMin = new Vector2(0.5f, 1f);
+            cRt.anchorMax = new Vector2(0.5f, 1f);
+            cRt.pivot = new Vector2(0.5f, 1f);
+            cRt.anchoredPosition = Vector2.zero;
+            cRt.sizeDelta = new Vector2(102f, 102f);
+
+            var bgImg = circleGo.AddComponent<Image>();
+            bgImg.sprite = XboxIconFactory.GetCircleBackdropSprite();
+            bgImg.raycastTarget = false;
+
+            // Unfilled subtle ring track
+            var trackGo = new GameObject("RingTrack");
+            trackGo.transform.SetParent(circleGo.transform, false);
+            var trRt = trackGo.AddComponent<RectTransform>();
+            trRt.anchorMin = Vector2.zero;
+            trRt.anchorMax = Vector2.one;
+            trRt.offsetMin = Vector2.zero;
+            trRt.offsetMax = Vector2.zero;
+            var trImg = trackGo.AddComponent<Image>();
+            trImg.sprite = XboxIconFactory.GetRadialRingSprite();
+            trImg.color = new Color(1f, 1f, 1f, 0.16f);
+            trImg.raycastTarget = false;
+
+            // Animated 360° golden-orange fill ring
+            var fillGo = new GameObject("RingFill");
+            fillGo.transform.SetParent(circleGo.transform, false);
+            var fRt = fillGo.AddComponent<RectTransform>();
+            fRt.anchorMin = Vector2.zero;
+            fRt.anchorMax = Vector2.one;
+            fRt.offsetMin = Vector2.zero;
+            fRt.offsetMax = Vector2.zero;
+            _holdRingFill = fillGo.AddComponent<Image>();
+            _holdRingFill.sprite = XboxIconFactory.GetRadialRingSprite();
+            _holdRingFill.type = Image.Type.Filled;
+            _holdRingFill.fillMethod = Image.FillMethod.Radial360;
+            _holdRingFill.fillOrigin = (int)Image.Origin360.Top;
+            _holdRingFill.fillClockwise = true;
+            _holdRingFill.color = new Color(1f, 0.78f, 0.18f, 1f);
+            _holdRingFill.raycastTarget = false;
+
+            // Center Xbox button icon
+            var iconGo = new GameObject("CenterIcon");
+            iconGo.transform.SetParent(circleGo.transform, false);
+            var iRt = iconGo.AddComponent<RectTransform>();
+            iRt.anchorMin = new Vector2(0.5f, 0.5f);
+            iRt.anchorMax = new Vector2(0.5f, 0.5f);
+            iRt.pivot = new Vector2(0.5f, 0.5f);
+            iRt.sizeDelta = new Vector2(54f, 38f);
+            _holdRingCenterIcon = iconGo.AddComponent<Image>();
+            _holdRingCenterIcon.preserveAspect = true;
+            _holdRingCenterIcon.raycastTarget = false;
+
+            // Label pill below the ring
+            var lblBgGo = new GameObject("LabelPill");
+            lblBgGo.transform.SetParent(_holdRingRoot.transform, false);
+            var lRt = lblBgGo.AddComponent<RectTransform>();
+            lRt.anchorMin = new Vector2(0.5f, 0f);
+            lRt.anchorMax = new Vector2(0.5f, 0f);
+            lRt.pivot = new Vector2(0.5f, 0f);
+            lRt.anchoredPosition = new Vector2(0f, 4f);
+            lRt.sizeDelta = new Vector2(250f, 38f);
+            var lBg = lblBgGo.AddComponent<Image>();
+            lBg.sprite = XboxIconFactory.GetPillBgSprite();
+            lBg.type = Image.Type.Sliced;
+            lBg.raycastTarget = false;
+
+            var txtGo = new GameObject("Label");
+            txtGo.transform.SetParent(lblBgGo.transform, false);
+            var tRt = txtGo.AddComponent<RectTransform>();
+            tRt.anchorMin = Vector2.zero;
+            tRt.anchorMax = Vector2.one;
+            tRt.offsetMin = new Vector2(10f, 0f);
+            tRt.offsetMax = new Vector2(-10f, 0f);
+            _holdRingLabel = txtGo.AddComponent<Text>();
+            _holdRingLabel.font = ChineseFontHelper.GetUnityFont();
+            _holdRingLabel.fontSize = 19;
+            _holdRingLabel.fontStyle = FontStyle.Bold;
+            _holdRingLabel.alignment = TextAnchor.MiddleCenter;
+            _holdRingLabel.color = new Color(1f, 0.95f, 0.80f, 1f);
+            _holdRingLabel.raycastTarget = false;
+
+            _holdRingRoot.SetActive(false);
         }
 
         private void BuildToast(Transform parent)
@@ -196,8 +401,8 @@ namespace DiceomancerGamepad.UI
             rect.anchorMin = new Vector2(0.5f, 1f);
             rect.anchorMax = new Vector2(0.5f, 1f);
             rect.pivot = new Vector2(0.5f, 1f);
-            rect.anchoredPosition = new Vector2(0f, -24f);
-            rect.sizeDelta = new Vector2(420f, 68f);
+            rect.anchoredPosition = new Vector2(0f, -20f);
+            rect.sizeDelta = new Vector2(440f, 52f);
 
             var bg = _toastObj.AddComponent<Image>();
             bg.sprite = XboxIconFactory.GetPillBgSprite();
@@ -207,42 +412,18 @@ namespace DiceomancerGamepad.UI
             var textGo = new GameObject("ToastText");
             textGo.transform.SetParent(_toastObj.transform, false);
             var textRect = textGo.AddComponent<RectTransform>();
-            textRect.anchorMin = new Vector2(0f, 0.28f);
-            textRect.anchorMax = new Vector2(1f, 0.92f);
-            textRect.offsetMin = new Vector2(18f, 0f);
-            textRect.offsetMax = new Vector2(-18f, 0f);
+            textRect.anchorMin = Vector2.zero;
+            textRect.anchorMax = Vector2.one;
+            textRect.offsetMin = new Vector2(18f, 4f);
+            textRect.offsetMax = new Vector2(-18f, -4f);
 
             _toastText = textGo.AddComponent<Text>();
             _toastText.font = ChineseFontHelper.GetUnityFont();
-            _toastText.fontSize = 22;
+            _toastText.fontSize = 21;
             _toastText.fontStyle = FontStyle.Bold;
             _toastText.alignment = TextAnchor.MiddleCenter;
             _toastText.color = new Color(1f, 0.96f, 0.85f, 1f);
             _toastText.raycastTarget = false;
-
-            _toastProgressBg = new GameObject("ProgressBg");
-            _toastProgressBg.transform.SetParent(_toastObj.transform, false);
-            var pBgRect = _toastProgressBg.AddComponent<RectTransform>();
-            pBgRect.anchorMin = new Vector2(0.08f, 0.14f);
-            pBgRect.anchorMax = new Vector2(0.92f, 0.26f);
-            pBgRect.offsetMin = Vector2.zero;
-            pBgRect.offsetMax = Vector2.zero;
-            var pBgImg = _toastProgressBg.AddComponent<Image>();
-            pBgImg.color = new Color(1f, 1f, 1f, 0.18f);
-            pBgImg.raycastTarget = false;
-
-            var fillGo = new GameObject("ProgressFill");
-            fillGo.transform.SetParent(_toastProgressBg.transform, false);
-            var fillRect = fillGo.AddComponent<RectTransform>();
-            fillRect.anchorMin = Vector2.zero;
-            fillRect.anchorMax = Vector2.one;
-            fillRect.offsetMin = Vector2.zero;
-            fillRect.offsetMax = Vector2.zero;
-            _toastProgressFill = fillGo.AddComponent<Image>();
-            _toastProgressFill.color = new Color(1f, 0.80f, 0.22f, 1f);
-            _toastProgressFill.type = Image.Type.Filled;
-            _toastProgressFill.fillMethod = Image.FillMethod.Horizontal;
-            _toastProgressFill.raycastTarget = false;
 
             _toastObj.SetActive(false);
         }
@@ -267,11 +448,24 @@ namespace DiceomancerGamepad.UI
         {
             float dt = Time.unscaledDeltaTime;
 
-            // Smooth bar fade (skip write when settled)
-            float targetAlpha = (_promptsVisible && ModConfig.ShowButtonPrompts.Value) ? 1f : 0f;
-            if (Mathf.Abs(_barGroup.alpha - targetAlpha) > 0.001f)
+            // LB Function Layer smooth fade
+            float lbTarget = (_promptsVisible && _lbOverlayOpen && ModConfig.ShowButtonPrompts.Value) ? 1f : 0f;
+            if (Mathf.Abs(_lbOverlayGroup.alpha - lbTarget) > 0.001f)
             {
-                _barGroup.alpha = Mathf.MoveTowards(_barGroup.alpha, targetAlpha, dt * 6f);
+                _lbOverlayGroup.alpha = Mathf.MoveTowards(_lbOverlayGroup.alpha, lbTarget, dt * 10f);
+            }
+
+            // Tiny top-right [LB] corner hint fade (visible in gamepad mode when LB overlay is closed)
+            float cornerTarget = (_promptsVisible && !_lbOverlayOpen && ModConfig.ShowButtonPrompts.Value) ? 0.85f : 0f;
+            if (Mathf.Abs(_cornerHintGroup.alpha - cornerTarget) > 0.001f)
+            {
+                _cornerHintGroup.alpha = Mathf.MoveTowards(_cornerHintGroup.alpha, cornerTarget, dt * 6f);
+            }
+
+            // Smooth card-top action pill tracking
+            if (_cardTopActive && _cardTopPill.gameObject.activeSelf)
+            {
+                _cardTopPill.anchoredPosition = Vector2.Lerp(_cardTopPill.anchoredPosition, _cardTopTargetPos, Mathf.Clamp01(dt * 24f));
             }
 
             // Smooth focus frame interpolation & pulse
@@ -284,7 +478,7 @@ namespace DiceomancerGamepad.UI
             }
 
             // Toast expiry
-            if (!_isProgressToastActive && _toastTimer > 0f)
+            if (_toastTimer > 0f)
             {
                 _toastTimer -= dt;
                 if (_toastTimer <= 0f)
@@ -299,51 +493,149 @@ namespace DiceomancerGamepad.UI
             _promptsVisible = visible;
             if (!visible)
             {
+                _lbOverlayOpen = false;
                 HideFocusFrame();
+                HideCardTopPrompts();
+                HideRadialHold();
                 ResetInlineBadges();
                 SetVirtualCursorVisible(false, Vector2.zero);
             }
         }
 
+        /// <summary>
+        /// Kept as a compatibility no-op for the removed bottom bar:
+        /// we no longer show a permanent bottom bar that blocks hand cards!
+        /// </summary>
         public void SetPrompts(params PromptEntry[] entries)
         {
-            if (entries == null || entries.Length == 0)
+            // Intentionally do not render a bottom bar (cards live at the bottom of the screen).
+        }
+
+        public void ShowLBFunctionOverlay(params PromptEntry[] entries)
+        {
+            _lbOverlayOpen = entries != null && entries.Length > 0;
+            if (!_lbOverlayOpen) return;
+
+            if (!AreSamePrompts(_lastLBPrompts, entries))
             {
-                if (_lastPrompts.Length > 0)
-                {
-                    ClearBarItems();
-                    _lastPrompts = System.Array.Empty<PromptEntry>();
-                }
+                _lastLBPrompts = (PromptEntry[])entries.Clone();
+                RebuildPromptRow(_lbOverlayContainer, _lbItems, entries, 19, 26f);
+            }
+        }
+
+        public void HideLBFunctionOverlay()
+        {
+            _lbOverlayOpen = false;
+        }
+
+        /// <summary>
+        /// Displays a compact floating action pill directly ABOVE the focused card (e.g. [A] 出牌  [X] 转法力).
+        /// </summary>
+        public void ShowCardTopPrompts(Vector3 cardWorldPos, float verticalCanvasOffset, params PromptEntry[] entries)
+        {
+            if (!_promptsVisible || !ModConfig.ShowButtonPrompts.Value || entries == null || entries.Length == 0)
+            {
+                HideCardTopPrompts();
                 return;
             }
 
-            // Zero-allocation equality check against last rendered prompts
-            if (_lastPrompts.Length == entries.Length)
+            Camera c = Camera.main;
+            if (c == null)
             {
-                bool same = true;
-                for (int i = 0; i < entries.Length; i++)
-                {
-                    if (_lastPrompts[i].Icon != entries[i].Icon || !string.Equals(_lastPrompts[i].Label, entries[i].Label, System.StringComparison.Ordinal))
-                    {
-                        same = false;
-                        break;
-                    }
-                }
-                if (same) return;
+                HideCardTopPrompts();
+                return;
             }
 
-            _lastPrompts = (PromptEntry[])entries.Clone();
+            Vector3 sp = c.WorldToScreenPoint(cardWorldPos);
+            if (sp.z < 0f)
+            {
+                HideCardTopPrompts();
+                return;
+            }
 
-            ClearBarItems();
+            if (!AreSamePrompts(_lastCardTopPrompts, entries))
+            {
+                _lastCardTopPrompts = (PromptEntry[])entries.Clone();
+                RebuildPromptRow(_cardTopContent, _cardTopItems, entries, 18, 24f);
+            }
+
+            Vector2 canvasPos = ScreenToCanvasPoint(new Vector2(sp.x, sp.y)) + new Vector2(0f, verticalCanvasOffset);
+            canvasPos.x = Mathf.Clamp(canvasPos.x, 140f, _canvasRect.rect.width - 140f);
+            canvasPos.y = Mathf.Clamp(canvasPos.y, 60f, _canvasRect.rect.height - 70f);
+
+            bool wasHidden = !_cardTopActive || !_cardTopPill.gameObject.activeSelf;
+            _cardTopActive = true;
+            _cardTopTargetPos = canvasPos;
+            if (wasHidden)
+            {
+                _cardTopPill.anchoredPosition = canvasPos;
+                _cardTopPill.gameObject.SetActive(true);
+            }
+        }
+
+        public void HideCardTopPrompts()
+        {
+            _cardTopActive = false;
+            if (_cardTopPill != null && _cardTopPill.gameObject.activeSelf)
+            {
+                _cardTopPill.gameObject.SetActive(false);
+            }
+        }
+
+        public void ShowRadialHold(XboxIcon icon, string label, float progress01)
+        {
+            if (_holdRingRoot == null) return;
+            _holdRingActive = true;
+            if (!_holdRingRoot.activeSelf) _holdRingRoot.SetActive(true);
+
+            float p = Mathf.Clamp01(progress01);
+            _holdRingFill.fillAmount = p;
+            _holdRingCenterIcon.sprite = XboxIconFactory.GetIcon(icon);
+            _holdRingLabel.text = label;
+
+            // Subtle elastic scale-up as charge builds to 100%
+            float s = 0.94f + p * 0.14f;
+            _holdRingRect.localScale = new Vector3(s, s, 1f);
+            _holdRingFill.color = Color.Lerp(new Color(1f, 0.76f, 0.20f, 1f), new Color(1f, 0.42f, 0.12f, 1f), p);
+        }
+
+        public void HideRadialHold()
+        {
+            if (!_holdRingActive) return;
+            _holdRingActive = false;
+            if (_holdRingRoot != null && _holdRingRoot.activeSelf)
+            {
+                _holdRingRoot.SetActive(false);
+            }
+        }
+
+        private static bool AreSamePrompts(PromptEntry[] prev, PromptEntry[] next)
+        {
+            if (prev == null || next == null || prev.Length != next.Length) return false;
+            for (int i = 0; i < next.Length; i++)
+            {
+                if (prev[i].Icon != next[i].Icon || !string.Equals(prev[i].Label, next[i].Label, System.StringComparison.Ordinal))
+                    return false;
+            }
+            return true;
+        }
+
+        private static void RebuildPromptRow(RectTransform container, List<GameObject> pool, PromptEntry[] entries, int fontSize, float iconSize)
+        {
+            foreach (var obj in pool)
+            {
+                if (obj != null) Destroy(obj);
+            }
+            pool.Clear();
+
             Font font = ChineseFontHelper.GetUnityFont();
-
             foreach (var entry in entries)
             {
                 var item = new GameObject("PromptItem");
-                item.transform.SetParent(_barContainer, false);
+                item.transform.SetParent(container, false);
 
                 var h = item.AddComponent<HorizontalLayoutGroup>();
-                h.spacing = 7f;
+                h.spacing = 6f;
                 h.childAlignment = TextAnchor.MiddleCenter;
                 h.childControlWidth = true;
                 h.childControlHeight = true;
@@ -359,38 +651,29 @@ namespace DiceomancerGamepad.UI
 
                 bool isWide = entry.Icon == XboxIcon.LB || entry.Icon == XboxIcon.RB || entry.Icon == XboxIcon.LT || entry.Icon == XboxIcon.RT;
                 var iconLe = iconGo.AddComponent<LayoutElement>();
-                iconLe.preferredWidth = isWide ? 42f : 28f;
-                iconLe.preferredHeight = 28f;
+                iconLe.preferredWidth = isWide ? iconSize * 1.48f : iconSize;
+                iconLe.preferredHeight = iconSize;
 
                 var textGo = new GameObject("Label");
                 textGo.transform.SetParent(item.transform, false);
                 var txt = textGo.AddComponent<Text>();
                 txt.font = font;
-                txt.fontSize = 20;
+                txt.fontSize = fontSize;
                 txt.fontStyle = FontStyle.Bold;
                 txt.text = entry.Label;
-                txt.color = new Color(0.96f, 0.94f, 0.89f, 1f);
+                txt.color = new Color(0.97f, 0.95f, 0.90f, 1f);
                 txt.alignment = TextAnchor.MiddleLeft;
                 txt.horizontalOverflow = HorizontalWrapMode.Overflow;
                 txt.raycastTarget = false;
 
                 var shadow = textGo.AddComponent<Shadow>();
-                shadow.effectColor = new Color(0f, 0f, 0f, 0.75f);
+                shadow.effectColor = new Color(0f, 0f, 0f, 0.80f);
                 shadow.effectDistance = new Vector2(1f, -1f);
 
-                _barItems.Add(item);
+                pool.Add(item);
             }
 
-            LayoutRebuilder.ForceRebuildLayoutImmediate(_barContainer);
-        }
-
-        private void ClearBarItems()
-        {
-            foreach (var item in _barItems)
-            {
-                if (item != null) Destroy(item);
-            }
-            _barItems.Clear();
+            LayoutRebuilder.ForceRebuildLayoutImmediate(container);
         }
 
         public void ShowFocusAtScreenRect(Vector2 screenCenter, Vector2 screenSize, XboxIcon? badge = XboxIcon.A)
@@ -530,31 +813,9 @@ namespace DiceomancerGamepad.UI
         public void ShowToast(string message, float duration = 2.0f)
         {
             if (_toastObj == null) return;
-            _isProgressToastActive = false;
             _toastText.text = message;
-            _toastProgressBg.SetActive(false);
             _toastTimer = duration;
             _toastObj.SetActive(true);
-        }
-
-        public void ShowProgressToast(string message, float progress01)
-        {
-            if (_toastObj == null) return;
-            _isProgressToastActive = true;
-            _toastText.text = message;
-            _toastProgressBg.SetActive(true);
-            _toastProgressFill.fillAmount = Mathf.Clamp01(progress01);
-            _toastObj.SetActive(true);
-        }
-
-        public void HideProgressToast()
-        {
-            if (_toastObj == null) return;
-            _isProgressToastActive = false;
-            if (_toastTimer <= 0f)
-            {
-                _toastObj.SetActive(false);
-            }
         }
 
         public Vector2 ScreenToCanvasPoint(Vector2 screenPos)

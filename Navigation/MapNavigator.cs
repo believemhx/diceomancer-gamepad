@@ -39,9 +39,9 @@ namespace DiceomancerGamepad.Navigation
             bool busy = PlayerCommandHandler.Instance != null && PlayerCommandHandler.Instance.GetIsCommandBusy();
             bool traveling = wm.GetCampaignState() == CampaignState.Traveling;
 
-            // Pan map smoothly with LT / RT (and also Left Stick X when just peeking at map during battle/event)
+            // Pan map smoothly with LT / RT (only when LB modifier is NOT held)
             var scroller = ReflectionHelpers.GetMapScroller(mv);
-            if (scroller != null && !busy)
+            if (scroller != null && !busy && !input.LBHeld)
             {
                 float relX = ReflectionHelpers.GetScrollNonUIRelX(scroller);
                 float pan = 0f;
@@ -67,13 +67,7 @@ namespace DiceomancerGamepad.Navigation
                 return;
             }
 
-            // Quick top-bar shortcuts
-            if (input.LBTap)
-            {
-                um.PlayerDeckButton();
-                return;
-            }
-
+            // Quick top-bar shortcut (LB combos are handled by LB Function Layer)
             if (input.RBTap)
             {
                 um.PlayerBookButton();

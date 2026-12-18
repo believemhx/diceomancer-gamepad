@@ -29,6 +29,26 @@ namespace DiceomancerGamepad.Navigation
             _pulledHandIndex = -1;
         }
 
+        public void PullHandCardStep(int step)
+        {
+            var rnm = RollNumberManager.Instance;
+            if (rnm == null || CardManager.Instance == null || CardManager.Instance.cardHand.Count == 0) return;
+
+            int handCount = CardManager.Instance.cardHand.Count;
+            if (_pulledHandIndex < 0)
+                _pulledHandIndex = step > 0 ? 0 : handCount - 1;
+            else
+                _pulledHandIndex = (_pulledHandIndex + step + handCount) % handCount;
+
+            CardBase card = CardManager.Instance.cardHand[_pulledHandIndex];
+            if (card != null)
+            {
+                CardManager.Instance.PutCardUpToBeRolled(card);
+                AudioManager.Instance?.PlaySFXOnce("UIButtonHover");
+                _focusedNumber = FindFirstValidNumberOnCard(rnm, card) ?? _focusedNumber;
+            }
+        }
+
         public void Update(XboxInputState input)
         {
             var rnm = RollNumberManager.Instance;
@@ -45,27 +65,10 @@ namespace DiceomancerGamepad.Navigation
 
             bool inBattle = WorldManager.Instance != null && WorldManager.Instance.GetCampaignState() == CampaignState.InsideBattle;
 
-            // LB / RB in battle: pull up a hand card to inspect & alter its numbers!
-            if (inBattle && CardManager.Instance != null && CardManager.Instance.cardHand.Count > 0)
+            // RB tap in battle: pull up next hand card to inspect & alter its numbers! (Also LB + D-Pad L/R via LB Function Layer)
+            if (inBattle && input.RBTap)
             {
-                if (input.LBTap || input.RBTap)
-                {
-                    int handCount = CardManager.Instance.cardHand.Count;
-                    int step = input.RBTap ? 1 : -1;
-                    if (_pulledHandIndex < 0)
-                        _pulledHandIndex = step > 0 ? 0 : handCount - 1;
-                    else
-                        _pulledHandIndex = (_pulledHandIndex + step + handCount) % handCount;
-
-                    CardBase card = CardManager.Instance.cardHand[_pulledHandIndex];
-                    if (card != null)
-                    {
-                        CardManager.Instance.PutCardUpToBeRolled(card);
-                        AudioManager.Instance?.PlaySFXOnce("UIButtonHover");
-                        // Snap focus onto one of the numbers on this pulled-up card if valid
-                        _focusedNumber = FindFirstValidNumberOnCard(rnm, card) ?? _focusedNumber;
-                    }
-                }
+                PullHandCardStep(1);
             }
 
             // Gather all valid selectable RNumbers currently on screen
