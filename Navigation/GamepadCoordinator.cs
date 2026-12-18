@@ -66,7 +66,7 @@ namespace DiceomancerGamepad.Navigation
                 if (_input.Connected)
                 {
                     IsGamepadModeActive = true;
-                    PromptHUD.Instance?.ShowToast("Xbox 手柄 Mod 已就绪 (F10 或 LB+RB+Menu 打开设置)", 3.5f);
+                    PromptHUD.Instance?.ShowToast("Xbox 手柄 Mod 已就绪 (F10 或 LB+Menu 打开设置)", 3.5f);
                 }
                 else
                 {
@@ -74,14 +74,14 @@ namespace DiceomancerGamepad.Navigation
                 }
             }
 
-            // Open/Close Mod Settings with LB + RB + Menu
-            if (_input.Connected && _input.LBHeld && _input.RBHeld && _input.MenuDown)
+            // Open/Close Mod Settings with LB + Menu
+            if (_input.Connected && _input.LBHeld && _input.MenuDown)
             {
                 ModSettingsMenu.Instance?.Toggle();
                 return;
             }
 
-            // Always update Quick SL hold combo (LB + RB + View)
+            // Always update Quick SL hold combo (LB + RB)
             QuickSLModule.Instance?.UpdateGamepadHold(_input, dt);
 
             // Detect real user mouse movement to hand control back gracefully
@@ -211,7 +211,7 @@ namespace DiceomancerGamepad.Navigation
             if (uiState == UIShowingMenuState.Book)
             {
                 PromptHUD.Instance?.ResetInlineBadges();
-                if (_input.BDown || _input.RBDown)
+                if (_input.BDown || _input.RBTap)
                 {
                     UIManager.Instance.PlayerBookButton();
                     return;

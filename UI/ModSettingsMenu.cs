@@ -296,7 +296,7 @@ namespace DiceomancerGamepad.UI
             var hLe = hintGo.AddComponent<LayoutElement>();
             hLe.preferredHeight = 22f;
             hLe.minHeight = 22f;
-            CreateStyledLabel(hintGo, "按住标题栏可拖动窗口 · F10 / 手柄 LB+RB+Menu 开关 · 手柄 Y 切换按键预览", tmpFont, unityFont, 15, VanillaArtFactory.MutedBrown, TextAlignmentOptions.Center, TextAnchor.MiddleCenter);
+            CreateStyledLabel(hintGo, "按住标题栏可拖动窗口 · F10 / 手柄 LB+Menu 开关 · 手柄 Y 切换按键预览", tmpFont, unityFont, 15, VanillaArtFactory.MutedBrown, TextAlignmentOptions.Center, TextAnchor.MiddleCenter);
 
             _keyPreviewPage.SetActive(false);
             _overlayRoot.SetActive(false);
@@ -454,8 +454,8 @@ namespace DiceomancerGamepad.UI
                 (XboxIcon.View, "打开 / 关闭大地图"),
                 (XboxIcon.RS, "虚拟指针（A/RT拖拽，LT右键）"),
                 (XboxIcon.LS, "按下锁定 / 解锁详情悬浮窗"),
-                (XboxIcon.LB, "长按 LB+RB+View 快速重开本场"),
-                (XboxIcon.RB, "LB+RB+Menu 打开本设置面板")
+                (XboxIcon.LB, "长按 LB+RB 极速重开本场战斗"),
+                (XboxIcon.RB, "LB+Menu 打开本设置面板")
             });
 
             // Group 2: Battle Controls

@@ -48,10 +48,10 @@ namespace DiceomancerGamepad.Navigation
             // LB / RB in battle: pull up a hand card to inspect & alter its numbers!
             if (inBattle && CardManager.Instance != null && CardManager.Instance.cardHand.Count > 0)
             {
-                if (input.LBDown || input.RBDown)
+                if (input.LBTap || input.RBTap)
                 {
                     int handCount = CardManager.Instance.cardHand.Count;
-                    int step = input.RBDown ? 1 : -1;
+                    int step = input.RBTap ? 1 : -1;
                     if (_pulledHandIndex < 0)
                         _pulledHandIndex = step > 0 ? 0 : handCount - 1;
                     else

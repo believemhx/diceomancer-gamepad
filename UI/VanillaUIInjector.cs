@@ -72,7 +72,7 @@ namespace DiceomancerGamepad.UI
                     "ModQuickSLBattleButton",
                     VanillaArtFactory.GetTopBarSLIconSprite(),
                     "快速 SL（重开本场）",
-                    "立即读档并直接重新进入当前战斗/节点，无需重新选地图。\n快捷键：F9 / 手柄长按 LB+RB+View",
+                    "立即读档并直接重新进入当前战斗/节点，无需重新选地图。\n快捷键：F9 / 手柄长按 LB+RB",
                     () => QuickSLModule.Instance?.TryQuickSL(QuickSLMode.RestartCurrentNode));
 
                 // Create Icon 2: SL & Return to Map (Re-pick node)

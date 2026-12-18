@@ -93,13 +93,13 @@ namespace DiceomancerGamepad.Navigation
                     }
                 }
 
-                if (input.LBDown)
+                if (input.LBTap)
                 {
                     OpenDrawPile(cm, um);
                     return;
                 }
 
-                if (input.RBDown)
+                if (input.RBTap)
                 {
                     OpenDiscardPile(cm, um);
                     return;

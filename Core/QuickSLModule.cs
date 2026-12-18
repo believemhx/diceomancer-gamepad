@@ -119,7 +119,7 @@ namespace DiceomancerGamepad.Core
                 return;
             }
 
-            bool comboHeld = input.Connected && input.LBHeld && input.RBHeld && input.ViewHeld;
+            bool comboHeld = input.Connected && input.LBHeld && input.RBHeld;
             if (!comboHeld)
             {
                 if (_holdTimer > 0f && !_triggeredDuringCurrentHold)
@@ -136,7 +136,7 @@ namespace DiceomancerGamepad.Core
             _holdTimer += unscaledDt;
             float target = Mathf.Max(0.2f, ModConfig.QuickSLGamepadHoldSeconds.Value);
             float progress = Mathf.Clamp01(_holdTimer / target);
-            PromptHUD.Instance?.ShowProgressToast("长按快速 SL 重开本场...", progress);
+            PromptHUD.Instance?.ShowProgressToast("长按 LB+RB 极速重开本场...", progress);
 
             if (_holdTimer >= target)
             {

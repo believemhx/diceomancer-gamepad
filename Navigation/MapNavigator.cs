@@ -68,13 +68,13 @@ namespace DiceomancerGamepad.Navigation
             }
 
             // Quick top-bar shortcuts
-            if (input.LBDown)
+            if (input.LBTap)
             {
                 um.PlayerDeckButton();
                 return;
             }
 
-            if (input.RBDown)
+            if (input.RBTap)
             {
                 um.PlayerBookButton();
                 return;

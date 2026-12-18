@@ -32,9 +32,11 @@ namespace DiceomancerGamepad.Core
 
         public bool LBDown { get; private set; }
         public bool LBHeld { get; private set; }
+        public bool LBTap { get; private set; }
 
         public bool RBDown { get; private set; }
         public bool RBHeld { get; private set; }
+        public bool RBTap { get; private set; }
 
         public bool LTDown { get; private set; }
         public bool LTHeld { get; private set; }
@@ -63,6 +65,10 @@ namespace DiceomancerGamepad.Core
         private Vector2Int _lastHeldDir = Vector2Int.zero;
         private float _dirHoldTimer;
         private bool _dirRepeating;
+        private float _lbHoldTime;
+        private float _rbHoldTime;
+        private bool _lbUsedInChord;
+        private bool _rbUsedInChord;
         private int _activeXInputSlot = -1;
         private float _xinputScanTimer;
         private bool _xinputUnavailable;
@@ -248,6 +254,32 @@ namespace DiceomancerGamepad.Core
             YDown = y && !_prevY; YHeld = y;
             LBDown = lb && !_prevLB; LBHeld = lb;
             RBDown = rb && !_prevRB; RBHeld = rb;
+
+            // Track LB/RB chord usage (LB+RB for Quick SL, LB+Menu for Mod Settings) so holding chords never triggers single taps
+            if (lb && (rb || menu)) _lbUsedInChord = true;
+            if (rb && lb) _rbUsedInChord = true;
+
+            if (lb)
+            {
+                _lbHoldTime += unscaledDt;
+            }
+            else
+            {
+                if (_prevLB && !_lbUsedInChord && _lbHoldTime < 0.35f) LBTap = true;
+                _lbHoldTime = 0f;
+                _lbUsedInChord = false;
+            }
+
+            if (rb)
+            {
+                _rbHoldTime += unscaledDt;
+            }
+            else
+            {
+                if (_prevRB && !_rbUsedInChord && _rbHoldTime < 0.35f) RBTap = true;
+                _rbHoldTime = 0f;
+                _rbUsedInChord = false;
+            }
             LTDown = lt && !_prevLT; LTHeld = lt; LTUp = !lt && _prevLT;
             RTDown = rt && !_prevRT; RTHeld = rt; RTUp = !rt && _prevRT;
             MenuDown = menu && !_prevMenu;
@@ -322,7 +354,7 @@ namespace DiceomancerGamepad.Core
         private void ClearEdges()
         {
             ADown = AUp = BDown = XDown = YDown = false;
-            LBDown = RBDown = LTDown = LTUp = RTDown = RTUp = false;
+            LBDown = LBTap = RBDown = RBTap = LTDown = LTUp = RTDown = RTUp = false;
             MenuDown = ViewDown = LSDown = RSDown = false;
             NavPulse = Vector2Int.zero;
             AnyActivityThisFrame = false;
@@ -339,6 +371,10 @@ namespace DiceomancerGamepad.Core
             _lastHeldDir = Vector2Int.zero;
             _dirHoldTimer = 0f;
             _dirRepeating = false;
+            _lbHoldTime = 0f;
+            _rbHoldTime = 0f;
+            _lbUsedInChord = false;
+            _rbUsedInChord = false;
         }
     }
 }

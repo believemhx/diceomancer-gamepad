@@ -189,7 +189,7 @@ namespace DiceomancerGamepad.Navigation
             var cm = CardManager.Instance;
             if (um == null || cm == null) return;
 
-            if (input.BDown || input.LBDown || input.RBDown)
+            if (input.BDown || input.LBTap || input.RBTap)
             {
                 um.StopShowingDecks();
                 return;

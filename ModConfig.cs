@@ -40,13 +40,13 @@ namespace DiceomancerGamepad
                 "结束回合 (RT) 是否需要短按 0.35s 以防误触");
 
             EnableQuickSL = config.Bind("QuickSL", "EnableQuickSL", true,
-                "启用快捷 SL (重开本场: F9 / LB+RB+View；重选地图节点: F8)");
+                "启用快捷 SL (重开本场: F9 / 长按 LB+RB；重选地图节点: F8)");
             QuickSLKeyboardKey = config.Bind("QuickSL", "QuickSLKeyboardKey", KeyCode.F9,
                 "键盘「快速 SL 重开本场」热键 (默认 F9)");
             QuickSLMapKeyboardKey = config.Bind("QuickSL", "QuickSLMapKeyboardKey", KeyCode.F8,
                 "键盘「SL 并返回地图重选节点」热键 (默认 F8)");
             QuickSLGamepadHoldSeconds = config.Bind("QuickSL", "QuickSLGamepadHoldSeconds", 0.55f,
-                "手柄长按 LB+RB+View 触发 SL 所需时间 (秒)");
+                "手柄长按 LB+RB 触发极速 SL 所需时间 (秒)");
             BypassSaveLoadCurse = config.Bind("QuickSL", "BypassSaveLoadCurse", false,
                 "高难度下读档时是否跳过官方 SL 诅咒惩罚卡 (默认 false 保持原版规则)");
 
