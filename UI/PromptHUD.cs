@@ -40,6 +40,13 @@ namespace DiceomancerGamepad.UI
         private PromptEntry[] _lastLBPrompts = System.Array.Empty<PromptEntry>();
         private bool _lbOverlayOpen;
 
+        // 1b. Contextual Mode Hint Banner (e.g. RollNumberMode middle-upper empty space)
+        private CanvasGroup _modeHintGroup;
+        private RectTransform _modeHintContainer;
+        private readonly List<GameObject> _modeHintItems = new List<GameObject>();
+        private PromptEntry[] _lastModeHintPrompts = System.Array.Empty<PromptEntry>();
+        private bool _modeHintOpen;
+
         // 2. Tiny subtle [LB] 功能键 hint badge in top-right corner (never blocks cards!)
         private CanvasGroup _cornerHintGroup;
 
@@ -110,6 +117,7 @@ namespace DiceomancerGamepad.UI
             _canvasRect = go.GetComponent<RectTransform>();
 
             BuildLBFunctionOverlay(go.transform);
+            BuildModeHintBanner(go.transform);
             BuildCornerLBHint(go.transform);
             BuildCardTopPill(go.transform);
             BuildFocusFrame(go.transform);
@@ -153,6 +161,43 @@ namespace DiceomancerGamepad.UI
             fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             _lbOverlayContainer = rect;
+        }
+
+        private void BuildModeHintBanner(Transform parent)
+        {
+            var barGo = new GameObject("ModeHintBanner");
+            barGo.transform.SetParent(parent, false);
+            var rect = barGo.AddComponent<RectTransform>();
+            rect.anchorMin = new Vector2(0.5f, 1f);
+            rect.anchorMax = new Vector2(0.5f, 1f);
+            rect.pivot = new Vector2(0.5f, 1f);
+            rect.anchoredPosition = new Vector2(0f, -138f);
+
+            var bg = barGo.AddComponent<Image>();
+            bg.sprite = XboxIconFactory.GetPillBgSprite();
+            bg.type = Image.Type.Sliced;
+            bg.color = new Color(1f, 1f, 1f, 0.88f);
+            bg.raycastTarget = false;
+
+            _modeHintGroup = barGo.AddComponent<CanvasGroup>();
+            _modeHintGroup.blocksRaycasts = false;
+            _modeHintGroup.interactable = false;
+            _modeHintGroup.alpha = 0f;
+
+            var layout = barGo.AddComponent<HorizontalLayoutGroup>();
+            layout.padding = new RectOffset(20, 20, 8, 8);
+            layout.spacing = 18f;
+            layout.childAlignment = TextAnchor.MiddleCenter;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = false;
+
+            var fitter = barGo.AddComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            _modeHintContainer = rect;
         }
 
         private void BuildCornerLBHint(Transform parent)
@@ -455,6 +500,13 @@ namespace DiceomancerGamepad.UI
                 _lbOverlayGroup.alpha = Mathf.MoveTowards(_lbOverlayGroup.alpha, lbTarget, dt * 10f);
             }
 
+            // Contextual Mode Hint Banner fade (hidden while LB overlay is open)
+            float modeHintTarget = (_promptsVisible && _modeHintOpen && !_lbOverlayOpen && ModConfig.ShowButtonPrompts.Value) ? 1f : 0f;
+            if (Mathf.Abs(_modeHintGroup.alpha - modeHintTarget) > 0.001f)
+            {
+                _modeHintGroup.alpha = Mathf.MoveTowards(_modeHintGroup.alpha, modeHintTarget, dt * 10f);
+            }
+
             // Tiny top-right [LB] corner hint fade (visible in gamepad mode when LB overlay is closed)
             float cornerTarget = (_promptsVisible && !_lbOverlayOpen && ModConfig.ShowButtonPrompts.Value) ? 0.85f : 0f;
             if (Mathf.Abs(_cornerHintGroup.alpha - cornerTarget) > 0.001f)
@@ -494,6 +546,7 @@ namespace DiceomancerGamepad.UI
             if (!visible)
             {
                 _lbOverlayOpen = false;
+                _modeHintOpen = false;
                 HideFocusFrame();
                 HideCardTopPrompts();
                 HideRadialHold();
@@ -526,6 +579,23 @@ namespace DiceomancerGamepad.UI
         public void HideLBFunctionOverlay()
         {
             _lbOverlayOpen = false;
+        }
+
+        public void ShowModeHintBanner(params PromptEntry[] entries)
+        {
+            _modeHintOpen = entries != null && entries.Length > 0;
+            if (!_modeHintOpen) return;
+
+            if (!AreSamePrompts(_lastModeHintPrompts, entries))
+            {
+                _lastModeHintPrompts = (PromptEntry[])entries.Clone();
+                RebuildPromptRow(_modeHintContainer, _modeHintItems, entries, 18, 24f);
+            }
+        }
+
+        public void HideModeHintBanner()
+        {
+            _modeHintOpen = false;
         }
 
         /// <summary>

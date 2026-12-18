@@ -5,6 +5,7 @@ using DiceomancerGamepad.Core;
 using DiceomancerGamepad.UI;
 using RollNumber;
 using UI;
+using Unity.Mathematics;
 using UnityEngine;
 using Utilities.Audio;
 using World;
@@ -12,27 +13,48 @@ using World;
 namespace DiceomancerGamepad.Navigation
 {
     /// <summary>
-    /// Native Xbox navigation for Diceomancer's signature "Roll / Alter Any Number" mode.
-    /// - D-Pad / Left Stick: 2D spatial jump across every valid, unblocked RNumber on screen
-    /// - LB / RB (in battle): Pull hand cards up to center so their numbers can be altered!
-    /// - A: Select / Roll the focused RNumber
-    /// - B: Return pulled-up card, or cancel Roll Number mode
+    /// Native Xbox navigation for Diceomancer's signature "Roll / Alter Any Number" mode:
+    /// - Direct D-Pad / Left Stick: smoothly jumps across all scene RNumbers AND steps down directly into hand cards!
+    /// - Hand card browsing: Left/Right picks any hand card, A pulls it up to center to modify its numbers, Up returns to scene numbers.
+    /// - Safe B button: tap B to return a pulled-up card ("重选"), hold B (with 360° radial ring) to abandon dice mode ("扣骰子") so you never waste a dice charge!
+    /// - Clear upper-middle contextual hint banner explaining current actions.
     /// </summary>
     public class RollNumberNavigator
     {
         private RNumber _focusedNumber;
         private int _pulledHandIndex = -1;
+        private bool _browsingHand;
+        private int _handBrowseIdx;
+        private CardBase _lastHandBrowseVisual;
+        private float _cancelHoldTimer;
+        private bool _cancelTriggered;
+
+        private const float CancelHoldSeconds = 0.45f;
 
         public void Reset()
         {
+            if (_cancelHoldTimer > 0f)
+            {
+                PromptHUD.Instance?.HideRadialHold();
+            }
             _focusedNumber = null;
             _pulledHandIndex = -1;
+            _browsingHand = false;
+            _lastHandBrowseVisual = null;
+            _cancelHoldTimer = 0f;
+            _cancelTriggered = false;
+            PromptHUD.Instance?.HideModeHintBanner();
+            PromptHUD.Instance?.HideCardTopPrompts();
         }
 
         public void PullHandCardStep(int step)
         {
             var rnm = RollNumberManager.Instance;
             if (rnm == null || CardManager.Instance == null || CardManager.Instance.cardHand.Count == 0) return;
+
+            _browsingHand = false;
+            _lastHandBrowseVisual = null;
+            PromptHUD.Instance?.HideCardTopPrompts();
 
             int handCount = CardManager.Instance.cardHand.Count;
             if (_pulledHandIndex < 0)
@@ -49,7 +71,7 @@ namespace DiceomancerGamepad.Navigation
             }
         }
 
-        public void Update(XboxInputState input)
+        public void Update(XboxInputState input, float dt)
         {
             var rnm = RollNumberManager.Instance;
             if (rnm == null || !rnm.isInChoosingNumberMode)
@@ -64,22 +86,42 @@ namespace DiceomancerGamepad.Navigation
             }
 
             bool inBattle = WorldManager.Instance != null && WorldManager.Instance.GetCampaignState() == CampaignState.InsideBattle;
+            var cm = CardManager.Instance;
+            bool hasHandCards = inBattle && cm != null && cm.cardHand != null && cm.cardHand.Count > 0;
 
-            // RB tap in battle: pull up next hand card to inspect & alter its numbers! (Also LB + D-Pad L/R via LB Function Layer)
-            if (inBattle && input.RBTap)
+            // RB tap still serves as instant shortcut to cycle pulled-up hand cards
+            if (hasHandCards && input.RBTap)
             {
                 PullHandCardStep(1);
+                return;
             }
 
-            // Gather all valid selectable RNumbers currently on screen
+            // Sub-mode A: Browsing Hand Cards directly with D-Pad/Stick to choose a card to pull up!
+            if (_browsingHand)
+            {
+                if (!hasHandCards)
+                {
+                    ExitHandBrowse(cm);
+                }
+                else
+                {
+                    UpdateHandBrowseMode(input, dt, rnm, cm);
+                    return;
+                }
+            }
+
+            // Sub-mode B: Selecting an RNumber on screen (or on a pulled-up card)
+            PromptHUD.Instance?.HideCardTopPrompts();
             List<RNumber> validNumbers = CollectValidRNumbers(rnm);
 
             if (validNumbers.Count == 0)
             {
                 PromptHUD.Instance?.HideFocusFrame();
-                PromptHUD.Instance?.SetPrompts(
-                    new PromptEntry(XboxIcon.B, "取消改数")
-                );
+                if (hasHandCards && input.NavPulse.y < 0)
+                {
+                    EnterHandBrowse(rnm, cm);
+                    return;
+                }
             }
             else
             {
@@ -90,6 +132,13 @@ namespace DiceomancerGamepad.Navigation
 
                 if (input.NavPulse != Vector2Int.zero)
                 {
+                    // Check if pressing DOWN from the bottom-most scene number when no card is pulled up -> step straight into hand cards!
+                    if (input.NavPulse.y < 0 && hasHandCards && _pulledHandIndex < 0 && !HasStrictCandidateBelow(validNumbers, _focusedNumber))
+                    {
+                        EnterHandBrowse(rnm, cm);
+                        return;
+                    }
+
                     RNumber next = SpatialNavigator.FindNext(validNumbers, _focusedNumber, input.NavPulse, GetRNumberScreenPos);
                     if (next != null && next != _focusedNumber)
                     {
@@ -104,51 +153,213 @@ namespace DiceomancerGamepad.Navigation
                     Vector2 sp = GetRNumberScreenPos(_focusedNumber);
                     PromptHUD.Instance?.ShowFocusAtScreenPosCanvasSize(sp, new Vector2(82f, 70f), XboxIcon.A);
                 }
+            }
 
-                if (inBattle)
-                {
-                    PromptHUD.Instance?.SetPrompts(
-                        new PromptEntry(XboxIcon.DPad, "切换数字"),
-                        new PromptEntry(XboxIcon.A, "修改此数字"),
-                        new PromptEntry(XboxIcon.LB, "查看手牌数字"),
-                        new PromptEntry(XboxIcon.RB, "下张手牌"),
-                        new PromptEntry(XboxIcon.B, _pulledHandIndex >= 0 ? "收回手牌/取消" : "取消改数")
-                    );
-                }
-                else
-                {
-                    PromptHUD.Instance?.SetPrompts(
-                        new PromptEntry(XboxIcon.DPad, "切换数字"),
-                        new PromptEntry(XboxIcon.A, "修改此数字"),
-                        new PromptEntry(XboxIcon.B, "取消改数")
-                    );
-                }
+            // Clear contextual hint banner in upper-middle blank space
+            if (_pulledHandIndex >= 0)
+            {
+                PromptHUD.Instance?.ShowModeHintBanner(
+                    new PromptEntry(XboxIcon.DPad, "选卡面数字"),
+                    new PromptEntry(XboxIcon.A, "修改数字"),
+                    new PromptEntry(XboxIcon.B, "收回手牌重选"),
+                    new PromptEntry(XboxIcon.RB, "换下一张牌")
+                );
+            }
+            else if (hasHandCards)
+            {
+                PromptHUD.Instance?.ShowModeHintBanner(
+                    new PromptEntry(XboxIcon.DPad, "选数字 / 按下选牌"),
+                    new PromptEntry(XboxIcon.A, "修改数字"),
+                    new PromptEntry(XboxIcon.B, "长按放弃(扣骰子)")
+                );
+            }
+            else
+            {
+                PromptHUD.Instance?.ShowModeHintBanner(
+                    new PromptEntry(XboxIcon.DPad, "切换数字"),
+                    new PromptEntry(XboxIcon.A, "修改数字"),
+                    new PromptEntry(XboxIcon.B, "长按放弃(扣骰子)")
+                );
             }
 
             // A: Confirm & alter focused RNumber
             if (input.ADown && _focusedNumber != null && validNumbers.Contains(_focusedNumber))
             {
+                PromptHUD.Instance?.HideModeHintBanner();
                 ReflectionHelpers.SubmitRnmSelection(rnm, _focusedNumber);
                 return;
             }
 
-            // B: Return pulled card first, or cancel dice mode
-            if (input.BDown)
+            // B: If a card is pulled up, tap B to put it back cleanly; otherwise HOLD B (with radial ring) to cancel (consumes dice!)
+            if (_pulledHandIndex >= 0)
             {
-                if (_pulledHandIndex >= 0 && CardManager.Instance != null)
+                if (input.BDown && cm != null)
                 {
-                    CardManager.Instance.AllViewCardReturnToOriginPlace();
+                    cm.AllViewCardReturnToOriginPlace();
                     _pulledHandIndex = -1;
                     _focusedNumber = null;
                     AudioManager.Instance?.PlaySFXOnce("UIButtonClick");
                 }
-                else
+            }
+            else
+            {
+                HandleHoldCancelDice(input, dt, rnm);
+            }
+        }
+
+        private void EnterHandBrowse(RollNumberManager rnm, CardManager cm)
+        {
+            _browsingHand = true;
+            _lastHandBrowseVisual = null;
+            _handBrowseIdx = Mathf.Clamp(_handBrowseIdx, 0, cm.cardHand.Count - 1);
+            ReflectionHelpers.SetRnmHighlighted(rnm, null);
+            PromptHUD.Instance?.HideFocusFrame();
+            AudioManager.Instance?.PlaySFXOnce("UIButtonHover");
+        }
+
+        private void ExitHandBrowse(CardManager cm)
+        {
+            _browsingHand = false;
+            _lastHandBrowseVisual = null;
+            PromptHUD.Instance?.HideCardTopPrompts();
+            if (CardSelector.Instance != null)
+            {
+                CardSelector.Instance.ReleaseHighlightCard();
+            }
+            if (cm != null)
+            {
+                foreach (var c in cm.cardHand)
                 {
+                    if (c != null) c.ReturnToPermanentPos();
+                }
+            }
+        }
+
+        private void UpdateHandBrowseMode(XboxInputState input, float dt, RollNumberManager rnm, CardManager cm)
+        {
+            var hand = cm.cardHand;
+
+            // D-Pad Up returns smoothly back to scene numbers!
+            if (input.NavPulse.y > 0)
+            {
+                ExitHandBrowse(cm);
+                AudioManager.Instance?.PlaySFXOnce("UIButtonHover");
+                return;
+            }
+
+            if (input.NavPulse.x != 0)
+            {
+                _handBrowseIdx = (_handBrowseIdx + input.NavPulse.x + hand.Count) % hand.Count;
+            }
+            _handBrowseIdx = Mathf.Clamp(_handBrowseIdx, 0, hand.Count - 1);
+
+            CardBase card = hand[_handBrowseIdx];
+            if (_lastHandBrowseVisual != card)
+            {
+                _lastHandBrowseVisual = card;
+                ApplyHandBrowseVisual(hand, _handBrowseIdx);
+            }
+
+            PromptHUD.Instance?.HideFocusFrame();
+            Bounds b = card.GetTooltipOwnerBounds();
+            Vector3 topWorld = b.size.sqrMagnitude > 0.001f
+                ? new Vector3(b.center.x, b.max.y, b.center.z)
+                : card.transform.position + new Vector3(0f, 2.3f, 0f);
+
+            PromptHUD.Instance?.ShowCardTopPrompts(topWorld, 14f, new PromptEntry(XboxIcon.A, "拉起修改数字"));
+            PromptHUD.Instance?.ShowModeHintBanner(
+                new PromptEntry(XboxIcon.DPadLR, "选择手牌"),
+                new PromptEntry(XboxIcon.A, "拉起改数"),
+                new PromptEntry(XboxIcon.DPadUD, "按上回场上数字"),
+                new PromptEntry(XboxIcon.B, "长按放弃(扣骰子)")
+            );
+
+            // A pulls the selected hand card up to center and focuses its RNumbers!
+            if (input.ADown)
+            {
+                int chosenIdx = _handBrowseIdx;
+                ExitHandBrowse(cm);
+                _pulledHandIndex = chosenIdx;
+                cm.PutCardUpToBeRolled(card);
+                AudioManager.Instance?.PlaySFXOnce("UIButtonClick");
+                _focusedNumber = FindFirstValidNumberOnCard(rnm, card);
+                return;
+            }
+
+            HandleHoldCancelDice(input, dt, rnm);
+        }
+
+        private void HandleHoldCancelDice(XboxInputState input, float dt, RollNumberManager rnm)
+        {
+            if (input.BHeld)
+            {
+                if (_cancelTriggered) return;
+                _cancelHoldTimer += dt;
+                float p = Mathf.Clamp01(_cancelHoldTimer / CancelHoldSeconds);
+                PromptHUD.Instance?.ShowRadialHold(XboxIcon.B, "长按放弃改数(扣骰子)", p);
+                if (_cancelHoldTimer >= CancelHoldSeconds)
+                {
+                    _cancelTriggered = true;
+                    PromptHUD.Instance?.HideRadialHold();
+                    ExitHandBrowse(CardManager.Instance);
                     rnm.LeaveChooseRNumberWithoutDoingAnything();
                     AudioManager.Instance?.PlaySFXOnce("UIButtonClick");
                     Reset();
                 }
             }
+            else if (_cancelHoldTimer > 0f || _cancelTriggered)
+            {
+                _cancelHoldTimer = 0f;
+                _cancelTriggered = false;
+                PromptHUD.Instance?.HideRadialHold();
+            }
+        }
+
+        private void ApplyHandBrowseVisual(List<CardBase> hand, int selectedIndex)
+        {
+            var cs = CardSelector.Instance;
+            if (cs == null || hand.Count == 0) return;
+
+            cs.isMouseInHandArea = true;
+            ReflectionHelpers.CardSelectorSetHighlight(cs, hand[selectedIndex]);
+
+            var scaleCurve = ReflectionHelpers.GetHandScaleCurve(cs);
+            var posYCurve = ReflectionHelpers.GetHandPosYCurve(cs);
+            var xScaleCurve = ReflectionHelpers.GetHandXScaleCurve(cs);
+            if (scaleCurve == null || posYCurve == null || xScaleCurve == null) return;
+
+            for (int i = 0; i < hand.Count; i++)
+            {
+                CardBase c = hand[i];
+                if (c == null) continue;
+                float diff = i - selectedIndex;
+                float absDiff = Mathf.Abs(diff);
+                float t = Mathf.Clamp01(math.remap(0f, hand.Count, 0f, 1f, absDiff));
+                float scale = scaleCurve.Evaluate(t);
+                float yLift = posYCurve.Evaluate(t) + 1.2f;
+                float xPush = xScaleCurve.Evaluate(t);
+
+                Vector3 targetPos = c.GetPermanentPos() - new Vector3(
+                    (diff == 0f ? 0f : xPush) * (i <= selectedIndex ? 1f : -1f),
+                    -yLift,
+                    diff == 0f ? 1f : 0f);
+                c.CardDoMove(targetPos, scale, isRot: true, c.GetPermanentRot());
+            }
+        }
+
+        private bool HasStrictCandidateBelow(List<RNumber> items, RNumber current)
+        {
+            if (current == null) return false;
+            Vector2 origin = GetRNumberScreenPos(current);
+            float minDrop = 22f * Mathf.Max(0.75f, Screen.height / 1080f);
+            for (int i = 0; i < items.Count; i++)
+            {
+                var cand = items[i];
+                if (cand == null || cand == current) continue;
+                if (origin.y - GetRNumberScreenPos(cand).y > minDrop)
+                    return true;
+            }
+            return false;
         }
 
         private List<RNumber> CollectValidRNumbers(RollNumberManager rnm)
@@ -166,7 +377,6 @@ namespace DiceomancerGamepad.Navigation
                 if (!rn.FitRNumberRequirement(instruction.SetterRNumberConfig)) continue;
                 if (inBook && !(rn.Owner is Collection.Rules.RuleDetail)) continue;
 
-                // Mirror ChosenARNumber's battle card place filter (hand cards must be Viewed/pulled up first)
                 if (rn.Owner is CardBase cb)
                 {
                     if (inBattle && cb.GetCardPlace() != CardPlace.Viewed) continue;

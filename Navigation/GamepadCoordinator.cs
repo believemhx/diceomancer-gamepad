@@ -92,6 +92,7 @@ namespace DiceomancerGamepad.Navigation
             if (ModSettingsMenu.Instance != null && ModSettingsMenu.Instance.IsOpen)
             {
                 PromptHUD.Instance?.HideLBFunctionOverlay();
+                PromptHUD.Instance?.HideModeHintBanner();
                 PromptHUD.Instance?.HideCardTopPrompts();
                 if (_input.Connected && IsGamepadModeActive)
                 {
@@ -193,11 +194,11 @@ namespace DiceomancerGamepad.Navigation
             // Priority 4: Roll / Alter Number Mode (Diceomancer signature mechanic!)
             if (RollNumberManager.Instance != null && RollNumberManager.Instance.isInChoosingNumberMode)
             {
-                PromptHUD.Instance?.HideCardTopPrompts();
                 PromptHUD.Instance?.ResetInlineBadges();
-                _rollNumberNav.Update(_input);
+                _rollNumberNav.Update(_input, dt);
                 return;
             }
+            PromptHUD.Instance?.HideModeHintBanner();
 
             // Priority 5: Pick Card Mode (discard/upgrade/remove/tutor)
             if (inPickCard)

@@ -148,23 +148,28 @@ namespace DiceomancerGamepad.Navigation
                 ApplyHandCardFocusVisual(cs, hand, _handIndex);
             }
 
-            // Golden focus frame around card (no bottom-blocking badge), plus sleek [A] 打出 / [X] 转法力 pill right ABOVE card top!
-            PromptHUD.Instance?.ShowFocusAtWorldPoint(focusedCard.transform.position, new Vector2(185f, 255f), badge: null);
+            // Hand card already has a vivid vanilla orange border & zoom — hide redundant box and float prompt pill cleanly ABOVE the top card border!
+            PromptHUD.Instance?.HideFocusFrame();
+
+            Bounds cardBounds = focusedCard.GetTooltipOwnerBounds();
+            Vector3 cardTopWorld = cardBounds.size.sqrMagnitude > 0.001f
+                ? new Vector3(cardBounds.center.x, cardBounds.max.y, cardBounds.center.z)
+                : focusedCard.transform.position + new Vector3(0f, 2.3f, 0f);
 
             bool canConvert = ManaConverter.Instance != null && ManaConverter.Instance.CanCardBeConvertedIntoMana(focusedCard, false).canBeConverted;
             if (canConvert)
             {
                 PromptHUD.Instance?.ShowCardTopPrompts(
-                    focusedCard.transform.position,
-                    146f,
+                    cardTopWorld,
+                    14f,
                     new PromptEntry(XboxIcon.A, "打出"),
                     new PromptEntry(XboxIcon.X, "转法力"));
             }
             else
             {
                 PromptHUD.Instance?.ShowCardTopPrompts(
-                    focusedCard.transform.position,
-                    146f,
+                    cardTopWorld,
+                    14f,
                     new PromptEntry(XboxIcon.A, "打出"));
             }
 
