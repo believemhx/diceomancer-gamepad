@@ -555,13 +555,17 @@ namespace DiceomancerGamepad.Navigation
                     }
                 }
 
-                // [Y] badge near The One Dice
+                // [Y] badge centered directly BELOW The One Dice so it never covers the bottom-right charge count
                 if (RelicManager.Instance != null)
                 {
                     var (hasDice, holder) = RelicManager.Instance.HasCertainRelic("TheOneDice");
                     if (hasDice && holder != null && holder.gameObject.activeInHierarchy)
                     {
-                        hud.PlaceInlineBadgeWorld(holder.transform.position, XboxIcon.Y, new Vector2(30f, -24f));
+                        Bounds b = holder.GetTooltipOwnerBounds();
+                        Vector3 anchorWorld = b.size.sqrMagnitude > 0.001f
+                            ? new Vector3(b.center.x, b.min.y, b.center.z)
+                            : holder.transform.position;
+                        hud.PlaceInlineBadgeWorld(anchorWorld, XboxIcon.Y, new Vector2(0f, -20f));
                     }
                 }
             }
