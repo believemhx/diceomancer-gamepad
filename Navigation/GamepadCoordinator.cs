@@ -160,6 +160,7 @@ namespace DiceomancerGamepad.Navigation
             // Priority 2: Main Menu Scene
             if (LevelLoader.Instance == null || LevelLoader.Instance.GetCurrentLevelMode() == LevelLoader.CurrentLevelMode.MainMenu)
             {
+                PromptHUD.Instance?.HideModeHintBanner();
                 PromptHUD.Instance?.HideCardTopPrompts();
                 PromptHUD.Instance?.ResetInlineBadges();
                 var mainMenu = SceneObjectTracker.ActiveMainMenu;
@@ -187,6 +188,7 @@ namespace DiceomancerGamepad.Navigation
             var gameOver = SceneObjectTracker.ActiveGameOver;
             if (gameOver != null && gameOver.gameObject.activeInHierarchy)
             {
+                PromptHUD.Instance?.HideModeHintBanner();
                 PromptHUD.Instance?.HideCardTopPrompts();
                 PromptHUD.Instance?.ResetInlineBadges();
                 _nonBattleNav.UpdateGenericUGUI(_input, gameOver.transform, "结算页面");

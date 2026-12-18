@@ -36,9 +36,16 @@ namespace DiceomancerGamepad.Navigation
         private int _restIdx;
         private StoreEntry _focusedStoreItem;
         private Selectable _focusedSelectable;
+        private bool _sliderEditMode;
+        private float _sliderRepeatTimer;
         private Transform _cachedSelectableRoot;
         private float _selectableCacheTime;
         private readonly List<Selectable> _cachedSelectables = new List<Selectable>();
+
+        private static readonly System.Reflection.FieldInfo PmExitGameCardField = HarmonyLib.AccessTools.Field(typeof(PauseMenu), "exitGameCard");
+        private static readonly System.Reflection.FieldInfo PmAbandonRunCardField = HarmonyLib.AccessTools.Field(typeof(PauseMenu), "abandonRunCard");
+        private static readonly System.Reflection.FieldInfo PmBackToMainMenuBtnField = HarmonyLib.AccessTools.Field(typeof(PauseMenu), "backToMainMenuButton");
+        private static readonly System.Reflection.FieldInfo CardCenterPanelField = HarmonyLib.AccessTools.Field(typeof(SettingCardWhichCanCenter), "panel");
 
         private class StoreEntry
         {
@@ -54,6 +61,8 @@ namespace DiceomancerGamepad.Navigation
             GamepadTooltipHelper.Clear();
             _focusedStoreItem = null;
             _focusedSelectable = null;
+            _sliderEditMode = false;
+            _sliderRepeatTimer = 0f;
         }
 
         // ==================== MAIN MENU ====================
@@ -142,40 +151,141 @@ namespace DiceomancerGamepad.Navigation
 
             if (input.MenuDown)
             {
+                _sliderEditMode = false;
                 pm.Resume();
+                return;
+            }
+
+            // Detect whether ExitGame (回主菜单/退出游戏) or AbandonRun (放弃此局) confirmation card is centered
+            SettingCardWhichCanCenter activeSubCard = GetActivePauseSubCard(pm);
+
+            if (activeSubCard != null)
+            {
+                _sliderEditMode = false;
+                if (input.BDown)
+                {
+                    TryCancelPauseSubCard(pm);
+                    _selectableCacheTime = -1f;
+                    _focusedSelectable = null;
+                    AudioManager.Instance?.PlaySFXOnce("UIButtonClick");
+                    return;
+                }
+
+                // Default focus directly onto the primary confirm button (e.g. 回主菜单) inside the centered card
+                if (_cachedSelectableRoot != activeSubCard.transform)
+                {
+                    var backBtn = PmBackToMainMenuBtnField?.GetValue(pm) as Button;
+                    if (backBtn != null && backBtn.transform.IsChildOf(activeSubCard.transform) && backBtn.IsActive() && backBtn.IsInteractable())
+                    {
+                        _focusedSelectable = backBtn;
+                    }
+                    else
+                    {
+                        _focusedSelectable = null;
+                    }
+                }
+
+                UpdateGenericUGUI(input, activeSubCard.transform, "确认操作", null);
+                PromptHUD.Instance?.ShowModeHintBanner(
+                    new PromptEntry(XboxIcon.DPad, "选择按钮"),
+                    new PromptEntry(XboxIcon.A, "确认"),
+                    new PromptEntry(XboxIcon.B, "取消")
+                );
+                return;
+            }
+
+            // Quick shortcuts on main PauseMenu:
+            // Y = Instantly pop up「回主菜单 / 退出游戏」confirmation card (Y -> A = 2-tap Back to Main Menu!)
+            if (!pm.isInMainMenu && input.YDown)
+            {
+                _sliderEditMode = false;
+                pm.CenterExitGameCard();
+                _selectableCacheTime = -1f;
+                _focusedSelectable = null;
+                AudioManager.Instance?.PlaySFXOnce("UIButtonClick");
+                return;
+            }
+
+            // X = Instantly open Mod Settings without hunting for the bottom-left gamepad icon
+            if (input.XDown)
+            {
+                _sliderEditMode = false;
+                ModSettingsMenu.Instance?.Open();
                 return;
             }
 
             if (input.BDown)
             {
-                // If ExitGame or AbandonRun confirmation card is open, cancel it first instead of closing PauseMenu
-                if (TryCancelPauseSubCard(pm))
+                if (_sliderEditMode)
                 {
-                    _selectableCacheTime = -1f;
+                    _sliderEditMode = false;
+                    AudioManager.Instance?.PlaySFXOnce("UIButtonClick");
                     return;
                 }
                 pm.Resume();
                 return;
             }
 
-            UpdateGenericUGUI(input, pm.transform, "设置菜单", () =>
+            UpdateGenericUGUI(input, pm.transform, "设置菜单", null);
+
+            // Show clear parchment shortcut banner at bottom of PauseMenu
+            var hints = new List<PromptEntry>();
+            if (_focusedSelectable is Slider)
             {
-                if (!TryCancelPauseSubCard(pm)) pm.Resume();
-            });
+                if (_sliderEditMode)
+                {
+                    hints.Add(new PromptEntry(XboxIcon.DPadLR, "调节音量"));
+                    hints.Add(new PromptEntry(XboxIcon.A, "完成调节"));
+                    hints.Add(new PromptEntry(XboxIcon.B, "完成调节"));
+                }
+                else
+                {
+                    hints.Add(new PromptEntry(XboxIcon.DPad, "切换选项"));
+                    hints.Add(new PromptEntry(XboxIcon.LT, "减音量"));
+                    hints.Add(new PromptEntry(XboxIcon.RT, "加音量"));
+                    hints.Add(new PromptEntry(XboxIcon.A, "进入微调"));
+                    if (!pm.isInMainMenu) hints.Add(new PromptEntry(XboxIcon.Y, "回主菜单"));
+                    hints.Add(new PromptEntry(XboxIcon.X, "Mod设置"));
+                    hints.Add(new PromptEntry(XboxIcon.B, "返回"));
+                }
+            }
+            else
+            {
+                hints.Add(new PromptEntry(XboxIcon.DPad, "切换选项"));
+                hints.Add(new PromptEntry(XboxIcon.A, "确认/切换"));
+                if (!pm.isInMainMenu) hints.Add(new PromptEntry(XboxIcon.Y, "回主菜单"));
+                hints.Add(new PromptEntry(XboxIcon.X, "Mod设置"));
+                hints.Add(new PromptEntry(XboxIcon.B, "返回"));
+            }
+            PromptHUD.Instance?.ShowModeHintBanner(hints.ToArray());
+        }
+
+        private static SettingCardWhichCanCenter GetActivePauseSubCard(PauseMenu pm)
+        {
+            var exitCard = PmExitGameCardField?.GetValue(pm) as SettingCardWhichCanCenter;
+            if (exitCard != null && CardCenterPanelField?.GetValue(exitCard) is Image exitPanel && exitPanel != null && exitPanel.gameObject.activeSelf)
+            {
+                return exitCard;
+            }
+            var abandonCard = PmAbandonRunCardField?.GetValue(pm) as SettingCardWhichCanCenter;
+            if (abandonCard != null && CardCenterPanelField?.GetValue(abandonCard) is Image abandonPanel && abandonPanel != null && abandonPanel.gameObject.activeSelf)
+            {
+                return abandonCard;
+            }
+            return null;
         }
 
         private static bool TryCancelPauseSubCard(PauseMenu pm)
         {
-            var exitCard = HarmonyLib.AccessTools.Field(typeof(PauseMenu), "exitGameCard")?.GetValue(pm) as SettingCardWhichCanCenter;
-            var abandonCard = HarmonyLib.AccessTools.Field(typeof(PauseMenu), "abandonRunCard")?.GetValue(pm) as SettingCardWhichCanCenter;
-            var panelField = HarmonyLib.AccessTools.Field(typeof(SettingCardWhichCanCenter), "panel");
+            var exitCard = PmExitGameCardField?.GetValue(pm) as SettingCardWhichCanCenter;
+            var abandonCard = PmAbandonRunCardField?.GetValue(pm) as SettingCardWhichCanCenter;
 
-            if (exitCard != null && panelField?.GetValue(exitCard) is Image exitPanel && exitPanel != null && exitPanel.gameObject.activeSelf)
+            if (exitCard != null && CardCenterPanelField?.GetValue(exitCard) is Image exitPanel && exitPanel != null && exitPanel.gameObject.activeSelf)
             {
                 pm.CancelQuit();
                 return true;
             }
-            if (abandonCard != null && panelField?.GetValue(abandonCard) is Image abandonPanel && abandonPanel != null && abandonPanel.gameObject.activeSelf)
+            if (abandonCard != null && CardCenterPanelField?.GetValue(abandonCard) is Image abandonPanel && abandonPanel != null && abandonPanel.gameObject.activeSelf)
             {
                 pm.CancelAbandonRun();
                 return true;
@@ -634,6 +744,12 @@ namespace DiceomancerGamepad.Navigation
         {
             if (onCancel != null && input.BDown)
             {
+                if (_sliderEditMode)
+                {
+                    _sliderEditMode = false;
+                    AudioManager.Instance?.PlaySFXOnce("UIButtonClick");
+                    return;
+                }
                 onCancel.Invoke();
                 return;
             }
@@ -652,7 +768,12 @@ namespace DiceomancerGamepad.Navigation
                         {
                             if (s is Button || s is Toggle || s is Slider || s is TMPro.TMP_Dropdown)
                             {
-                                _cachedSelectables.Add(s);
+                                // Skip off-screen controls (e.g., hidden slide-out confirmation buttons)
+                                Vector2 p = GetTransformScreenPos(s.transform);
+                                if (p.x >= -120f && p.x <= Screen.width + 120f && p.y >= -120f && p.y <= Screen.height + 120f)
+                                {
+                                    _cachedSelectables.Add(s);
+                                }
                             }
                         }
                     }
@@ -662,6 +783,7 @@ namespace DiceomancerGamepad.Navigation
 
             if (selectables.Count == 0)
             {
+                _sliderEditMode = false;
                 PromptHUD.Instance?.HideFocusFrame();
                 PromptHUD.Instance?.SetPrompts(
                     new PromptEntry(XboxIcon.RS, "虚拟指针"),
@@ -673,14 +795,59 @@ namespace DiceomancerGamepad.Navigation
             if (_focusedSelectable == null || !selectables.Contains(_focusedSelectable))
             {
                 _focusedSelectable = selectables[0];
+                _sliderEditMode = false;
+            }
+            if (!(_focusedSelectable is Slider))
+            {
+                _sliderEditMode = false;
             }
 
-            // Special handling for Sliders: Left/Right adjusts value directly!
-            if (_focusedSelectable is Slider slider && input.NavPulse.x != 0)
+            // Sliders: NEVER hijack Left/Right passively!
+            // - LT / RT adjusts volume directly at any time
+            // - Pressing A enters explicit slider edit mode (Left/Right adjusts, A/B exits)
+            // - Otherwise Left/Right ALWAYS navigates cleanly across cards/buttons!
+            if (_focusedSelectable is Slider focusedSlider)
             {
-                float step = slider.wholeNumbers ? 1f : (slider.maxValue - slider.minValue) * 0.08f;
-                slider.value = Mathf.Clamp(slider.value + input.NavPulse.x * step, slider.minValue, slider.maxValue);
-                AudioManager.Instance?.PlaySFXOnce("UIButtonHover");
+                int triggerDir = 0;
+                if (input.LTDown) { triggerDir = -1; _sliderRepeatTimer = 0.28f; }
+                else if (input.RTDown) { triggerDir = 1; _sliderRepeatTimer = 0.28f; }
+                else if (input.LTHeld || input.RTHeld)
+                {
+                    _sliderRepeatTimer -= Time.unscaledDeltaTime;
+                    if (_sliderRepeatTimer <= 0f)
+                    {
+                        triggerDir = input.RTHeld ? 1 : -1;
+                        _sliderRepeatTimer = 0.11f;
+                    }
+                }
+
+                if (triggerDir != 0)
+                {
+                    float step = focusedSlider.wholeNumbers ? 1f : (focusedSlider.maxValue - focusedSlider.minValue) * 0.1f;
+                    focusedSlider.value = Mathf.Clamp(focusedSlider.value + triggerDir * step, focusedSlider.minValue, focusedSlider.maxValue);
+                    AudioManager.Instance?.PlaySFXOnce("UIButtonHover");
+                }
+            }
+
+            if (_sliderEditMode && _focusedSelectable is Slider editSlider)
+            {
+                if (input.NavPulse.x != 0)
+                {
+                    float step = editSlider.wholeNumbers ? 1f : (editSlider.maxValue - editSlider.minValue) * 0.1f;
+                    editSlider.value = Mathf.Clamp(editSlider.value + input.NavPulse.x * step, editSlider.minValue, editSlider.maxValue);
+                    AudioManager.Instance?.PlaySFXOnce("UIButtonHover");
+                }
+                else if (input.NavPulse.y != 0)
+                {
+                    // Pressing Up/Down also cleanly exits slider edit mode and moves to next row
+                    _sliderEditMode = false;
+                    Selectable next = SpatialNavigator.FindNext(selectables, _focusedSelectable, input.NavPulse, s => GetTransformScreenPos(s.transform));
+                    if (next != null && next != _focusedSelectable)
+                    {
+                        _focusedSelectable = next;
+                        AudioManager.Instance?.PlaySFXOnce("UIButtonHover");
+                    }
+                }
             }
             else if (input.NavPulse != Vector2Int.zero)
             {
@@ -688,6 +855,7 @@ namespace DiceomancerGamepad.Navigation
                 if (next != null && next != _focusedSelectable)
                 {
                     _focusedSelectable = next;
+                    _sliderEditMode = false;
                     AudioManager.Instance?.PlaySFXOnce("UIButtonHover");
                 }
             }
@@ -697,7 +865,12 @@ namespace DiceomancerGamepad.Navigation
                 ShowFocusOnTransform(_focusedSelectable.transform, new Vector2(180f, 56f), XboxIcon.A);
                 if (input.ADown)
                 {
-                    if (_focusedSelectable is Button btn)
+                    if (_focusedSelectable is Slider)
+                    {
+                        _sliderEditMode = !_sliderEditMode;
+                        AudioManager.Instance?.PlaySFXOnce("UIButtonClick");
+                    }
+                    else if (_focusedSelectable is Button btn)
                     {
                         btn.onClick.Invoke();
                         _selectableCacheTime = -1f; // Refresh immediately in case a confirmation sub-card opened!
