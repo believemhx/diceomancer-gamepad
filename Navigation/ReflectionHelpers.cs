@@ -54,7 +54,7 @@ namespace DiceomancerGamepad.Navigation
         private static readonly FieldInfo CmIsShowDeckFlag = AccessTools.Field(typeof(CardManager), "_isShowDeckFlag");
 
         // CardBase
-        private static readonly MethodInfo CbTryAddLoot = AccessTools.Method(typeof(CardBase), "TryToAddToPlayerDeckAsLoot");
+        private static readonly MethodInfo CbClick = AccessTools.Method(typeof(CardBase), "OnMouseUpAsButton");
         private static readonly MethodInfo CbTryBuyCard = AccessTools.Method(typeof(CardBase), "TryToBuyCard");
 
         // RollNumberManager
@@ -184,7 +184,12 @@ namespace DiceomancerGamepad.Navigation
         public static DiscardPile GetDiscardPile(CardManager cm) => cm != null ? CmDiscardPile?.GetValue(cm) as DiscardPile : null;
         public static bool IsShowDeckFlag(CardManager cm) => cm != null && CmIsShowDeckFlag != null && (bool)CmIsShowDeckFlag.GetValue(cm);
 
-        public static void CardBaseTakeLoot(CardBase card) => CbTryAddLoot?.Invoke(card, null);
+        public static bool TryClickLootCard(CardBase card)
+        {
+            if (card == null || card.GetCardOwnerShip() != OwnerShip.Loot || CbClick == null) return false;
+            CbClick.Invoke(card, null);
+            return card.GetCardOwnerShip() == OwnerShip.Player;
+        }
         public static void CardBaseBuyFromStore(CardBase card) => CbTryBuyCard?.Invoke(card, null);
 
         // RollNumberManager helpers

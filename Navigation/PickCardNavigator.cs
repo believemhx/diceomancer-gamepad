@@ -55,6 +55,14 @@ namespace DiceomancerGamepad.Navigation
                 return;
             }
 
+            var hud = PromptHUD.Instance;
+            hud?.BeginInlineBadges();
+            try { UpdatePicker(input, dt, pcm, hud); }
+            finally { hud?.EndInlineBadges(); }
+        }
+
+        private void UpdatePicker(XboxInputState input, float dt, PickCardManager pcm, PromptHUD hud)
+        {
             if (!_wasActive)
             {
                 _wasActive = true;
@@ -73,10 +81,8 @@ namespace DiceomancerGamepad.Navigation
             GameObject viewBtn = ReflectionHelpers.GetPickCardViewBattlefieldButton(pcm);
 
             // Place crisp inline badges tightly hugging BottomLeft corner of the actual vanilla buttons!
-            var hud = PromptHUD.Instance;
             hud?.HideModeHintBanner();
             hud?.HideCardTopPrompts();
-            hud?.BeginInlineBadges();
             if (!viewingBattlefield && canSubmit)
             {
                 hud?.PlaceInlineBadgeOnTransform(confirm.transform, XboxIcon.Y, BadgeAnchor.BottomLeft, 0f);
@@ -90,8 +96,6 @@ namespace DiceomancerGamepad.Navigation
             bool canCompare = compare != null && compare.isActiveAndEnabled && compare.GetComponent<Collider2D>()?.enabled == true;
             if (canCompare)
                 hud?.PlaceInlineBadgeOnTransform(compare.transform, XboxIcon.X, BadgeAnchor.BottomLeft, 0f);
-            hud?.EndInlineBadges();
-
             if (_comparing != null && (!input.XHeld || !canCompare || input.BDown)) StopCompare();
             if (workshop != null && input.BDown)
             {
@@ -193,12 +197,24 @@ namespace DiceomancerGamepad.Navigation
                     }
 
                     hud?.ShowFocusAtWorldBounds(_focusedCard.GetTooltipOwnerBounds(), _focusedCard.transform.position, new Vector2(195f, 270f), XboxIcon.A);
-                    GamepadTooltipHelper.Focus(_focusedCard.GetTooltipTrigger());
+                    if (input.RBHeld) input.ConsumeRBTap();
+                    if (!input.ADown) CardUpgradePreview.Focus(_focusedCard, input.RBHeld);
+                    hud?.PlaceInlineBadgeOnWorldBounds(_focusedCard.GetTooltipOwnerBounds(), XboxIcon.RB, BadgeAnchor.TopRight);
                 }
 
                 if (input.ADown && _focusedCard != null)
                 {
+                    CardUpgradePreview.Clear();
                     pcm.TryAddCardToPickedCards(_focusedCard);
+                    var selected = pcm.GetPickedCards();
+                    if (selected != null && workshop == null)
+                    {
+                        string message = selected.Contains(_focusedCard)
+                            ? (confirm != null && confirm.IsInteractable() ? "已选中，按 Y 确认" : "已选中")
+                            : "已取消选择";
+                        hud?.ShowToast(message, 0.8f);
+                    }
+                    return;
                 }
             }
             else

@@ -484,7 +484,7 @@ namespace DiceomancerGamepad.UI
                 (XboxIcon.LT, "循环切区：手牌 → 主动宝物 → 查敌人/遗物"),
                 (XboxIcon.RT, "结束回合"),
                 (XboxIcon.View, "短按看抽牌堆 / 长按看完整牌库"),
-                (XboxIcon.RB, "短按看弃牌堆（改数时拉手牌）"),
+                (XboxIcon.RB, "弃牌堆 / 选牌按住看升级 / 改数拉牌"),
                 (XboxIcon.Y, "全局确认（瞄准/选牌提交/战利品继续）")
             });
 

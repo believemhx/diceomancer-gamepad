@@ -32,6 +32,13 @@ namespace DiceomancerGamepad.Navigation
         private int _mainMenuIdx;
         private MainMenuButton _lastMainMenuSelected;
         private int _lootIdx;
+        private Button _hoveredLootButton;
+        private Component _choiceGroup;
+        private bool _choiceReady;
+        private Component _pendingReward;
+        private float _rewardDeadline;
+        private int _rewardFrame;
+
         private int _storyIdx;
         private int _restIdx;
         private RestOptionBase _lastHoveredRest;
@@ -443,6 +450,69 @@ namespace DiceomancerGamepad.Navigation
         }
 
         // ==================== LOOT ====================
+        // Unity Submit and the mod can see the same A press in either order.
+        // Require a released frame with visible choices before accepting a new press.
+        private bool ConfirmLootChoice(XboxInputState input, Component group, bool busy)
+        {
+            _rewardFrame = Time.frameCount;
+            _pendingReward = null;
+            if (_choiceGroup != group)
+            {
+                _choiceGroup = group;
+                _choiceReady = false;
+            }
+            if (!input.AHeld && !input.ADown) _choiceReady = true;
+            if (!_choiceReady || !input.ADown || input.BDown || input.YDown) return false;
+            _choiceReady = false;
+            if (busy) PromptHUD.Instance?.ShowToast("奖励尚未就绪，请再按 A", 1f);
+            return !busy;
+        }
+
+        private void HoverLootButton(Button button)
+        {
+            if (_hoveredLootButton == button) return;
+            var events = EventSystem.current;
+            if (events != null)
+            {
+                var data = new PointerEventData(events);
+                if (_hoveredLootButton != null) _hoveredLootButton.OnPointerExit(data);
+                if (button != null) button.OnPointerEnter(data);
+            }
+            _hoveredLootButton = button;
+        }
+
+        // An opening transition may reject clicks. Keep one press for this exact
+        // item only, and discard it on navigation, cancel or leaving the screen.
+        private bool AcceptReward(XboxInputState input, Component item, bool busy)
+        {
+            _rewardFrame = Time.frameCount;
+            if (_pendingReward != item || input.NavPulse != Vector2Int.zero || input.BDown || input.YDown)
+                _pendingReward = null;
+            if (input.ADown && !input.BDown && !input.YDown)
+            {
+                _pendingReward = item;
+                _rewardDeadline = Time.unscaledTime + 0.65f;
+            }
+            if (_pendingReward == null) return false;
+            if (Time.unscaledTime > _rewardDeadline)
+            {
+                _pendingReward = null;
+                PromptHUD.Instance?.ShowToast("奖励尚未就绪，请再按 A", 1f);
+                return false;
+            }
+            if (busy) return false;
+            _pendingReward = null;
+            return true;
+        }
+
+        public void EndLootFrame()
+        {
+            if (_rewardFrame == Time.frameCount) return;
+            _pendingReward = null;
+            _choiceGroup = null;
+            HoverLootButton(null);
+        }
+
         public void UpdateLoot(XboxInputState input)
         {
             var lm = LootManager.Instance;
@@ -452,12 +522,8 @@ namespace DiceomancerGamepad.Navigation
             hud?.HideModeHintBanner();
             hud?.BeginInlineBadges();
 
-            if (PlayerCommandHandler.Instance != null && PlayerCommandHandler.Instance.GetIsCommandBusy())
-            {
-                hud?.HideFocusFrame();
-                hud?.EndInlineBadges();
-                return;
-            }
+            var lootCards = ReflectionHelpers.GetLootCards(lm);
+            bool busy = PlayerCommandHandler.Instance == null || PlayerCommandHandler.Instance.GetIsCommandBusy();
 
             // Place crisp inline badges tightly on BottomRight corner of Skip (不拿走人 -> Y) and Back (返回 -> B)!
             GameObject skipBtn = ReflectionHelpers.GetLootSkipButton(lm);
@@ -472,13 +538,21 @@ namespace DiceomancerGamepad.Navigation
                 hud?.PlaceInlineBadgeOnTransform(backBtn.transform, XboxIcon.B, BadgeAnchor.BottomLeft, 0f);
             }
 
-            var lootCards = ReflectionHelpers.GetLootCards(lm);
             var lootRelics = ReflectionHelpers.GetLootRelics(lm);
+
+            // A highlighted Submit target could activate independently of our input.
+            var events = EventSystem.current;
+            if (events != null && events.currentSelectedGameObject != null)
+                events.SetSelectedGameObject(null);
+            if (lootCards?.Count > 0 || lootRelics?.Count > 0)
+                HoverLootButton(null);
+            else
+                _choiceGroup = null;
 
             // Sub-screen 1: Picking from Loot Cards
             if (lootCards != null && lootCards.Count > 0)
             {
-                var cards = lootCards.Where(c => c != null && c.gameObject.activeInHierarchy).OrderBy(c => c.transform.position.x).ToList();
+                var cards = lootCards.Where(c => c != null && c.gameObject.activeInHierarchy && c.GetCardOwnerShip() == OwnerShip.Loot).OrderBy(c => c.transform.position.x).ToList();
                 if (cards.Count > 0)
                 {
                     if (input.NavPulse.x != 0)
@@ -489,32 +563,43 @@ namespace DiceomancerGamepad.Navigation
                     _lootIdx = Mathf.Clamp(_lootIdx, 0, cards.Count - 1);
 
                     CardBase card = cards[_lootIdx];
+                    if (input.RBHeld) input.ConsumeRBTap();
+                    hud?.PlaceInlineBadgeOnWorldBounds(card.GetTooltipOwnerBounds(), XboxIcon.RB, BadgeAnchor.TopRight);
                     hud?.EndInlineBadges();
                     hud?.ShowFocusAtWorldBounds(card.GetTooltipOwnerBounds(), card.transform.position, new Vector2(205f, 285f), XboxIcon.A);
-                    GamepadTooltipHelper.Focus(card.GetTooltipTrigger());
 
-                    if (input.ADown)
+                    if (ConfirmLootChoice(input, lootCards[0], busy))
                     {
+                        CardUpgradePreview.Clear();
                         GamepadTooltipHelper.ClearOnPageTransition();
-                        AudioManager.Instance?.PlaySFXOnce("CardUISelected");
-                        ReflectionHelpers.CardBaseTakeLoot(card);
-                        _lootIdx = 0;
+                        if (ReflectionHelpers.TryClickLootCard(card))
+                        {
+                            _lootIdx = 0;
+                            hud?.HideFocusFrame();
+                            hud?.ResetInlineBadges();
+                            hud?.ShowToast("已加入牌库", 0.8f);
+                        }
+                        else
+                        {
+                            Plugin.Log?.LogWarning($"Loot click rejected: owner={card.GetCardOwnerShip()}, count={cards.Count}");
+                            hud?.ShowToast("未能领取这张牌，请重试", 1f);
+                        }
                         return;
                     }
+                    CardUpgradePreview.Focus(card, input.RBHeld);
                 }
-
                 else
                 {
                     hud?.EndInlineBadges();
                 }
 
-                if (input.BDown)
+                if (!busy && input.BDown)
                 {
                     GamepadTooltipHelper.ClearOnPageTransition();
                     lm.BackFromOptionButtonClicked();
                     _lootIdx = 0;
                 }
-                else if (skipActive && input.YDown)
+                else if (!busy && skipActive && input.YDown)
                 {
                     GamepadTooltipHelper.ClearOnPageTransition();
                     lm.SkipLoot();
@@ -540,10 +625,9 @@ namespace DiceomancerGamepad.Navigation
                     hud?.ShowFocusAtWorldBounds(opt.relicHolder.GetTooltipOwnerBounds(), opt.transform.position, new Vector2(120f, 120f), XboxIcon.A);
                     GamepadTooltipHelper.Focus(opt.relicHolder.GetTooltipTrigger());
 
-                    if (input.ADown)
+                    if (ConfirmLootChoice(input, lootRelics[0], busy))
                     {
                         GamepadTooltipHelper.ClearOnPageTransition();
-                        AudioManager.Instance?.PlaySFXOnce("UIButtonClick");
                         opt.relicHolder.LootRelicBase();
                         _lootIdx = 0;
                         return;
@@ -555,13 +639,13 @@ namespace DiceomancerGamepad.Navigation
                     hud?.EndInlineBadges();
                 }
 
-                if (input.BDown)
+                if (!busy && input.BDown)
                 {
                     GamepadTooltipHelper.ClearOnPageTransition();
                     lm.BackFromOptionButtonClicked();
                     _lootIdx = 0;
                 }
-                else if (skipActive && input.YDown)
+                else if (!busy && skipActive && input.YDown)
                 {
                     GamepadTooltipHelper.ClearOnPageTransition();
                     lm.SkipLoot();
@@ -588,23 +672,25 @@ namespace DiceomancerGamepad.Navigation
                 LootOption current = options[_lootIdx];
                 // Use vanilla Button highlight + BottomRight [A] badge (no yellow focus box!)
                 hud?.HideFocusFrame();
-                if (EventSystem.current != null)
-                {
-                    var btn = current.GetComponentInChildren<Button>();
-                    GameObject targetObj = btn != null ? btn.gameObject : current.gameObject;
-                    if (EventSystem.current.currentSelectedGameObject != targetObj)
-                    {
-                        EventSystem.current.SetSelectedGameObject(targetObj);
-                    }
-                }
+                var button = current.GetComponentInChildren<Button>();
+                HoverLootButton(button);
                 hud?.PlaceInlineBadgeOnTransform(current.transform, XboxIcon.A, BadgeAnchor.BottomLeft, 0f);
                 hud?.EndInlineBadges();
 
-                if (input.ADown)
+                if (AcceptReward(input, current, busy))
                 {
                     GamepadTooltipHelper.ClearOnPageTransition();
-                    current.OptionClicked();
-                    current.ChooseLootOption();
+                    HoverLootButton(null);
+                    bool bound = false;
+                    if (button != null)
+                    {
+                        if (!button.isActiveAndEnabled || !button.IsInteractable()) return;
+                        for (int i = 0; i < button.onClick.GetPersistentEventCount(); i++)
+                            if (button.onClick.GetPersistentMethodName(i) == nameof(LootOption.ChooseLootOption))
+                                bound = true;
+                    }
+                    if (bound) button.onClick.Invoke();
+                    else current.ChooseLootOption();
                     _lootIdx = 0;
                     return;
                 }
@@ -616,7 +702,7 @@ namespace DiceomancerGamepad.Navigation
             }
 
             // Y = Confirm proceed / Skip remaining loot (不拿走人 / 继续出发)
-            if (input.YDown)
+            if (skipActive && !busy && input.YDown)
             {
                 GamepadTooltipHelper.ClearOnPageTransition();
                 lm.SkipLoot();

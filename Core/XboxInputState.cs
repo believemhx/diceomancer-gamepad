@@ -83,6 +83,7 @@ namespace DiceomancerGamepad.Core
         private bool _viewHoldConsumed;
         private int _activeXInputSlot = -1;
 
+        public void ConsumeRBTap() => _rbUsedInChord = true;
         public void ConsumeMenuHold() => _menuHoldConsumed = true;
         public void ConsumeViewHold() => _viewHoldConsumed = true;
         public bool IsMenuHoldConsumed => _menuHoldConsumed;

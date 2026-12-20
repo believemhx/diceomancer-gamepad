@@ -82,6 +82,8 @@ namespace DiceomancerGamepad.Navigation
             {
                 _battleNav.CancelInterruptedHold();
                 _panels.EndFrame();
+                CardUpgradePreview.EndFrame();
+                _nonBattleNav.EndLootFrame();
                 if (!_input.XHeld || !IsNativeFocusControlling) _pickCardNav.StopCompare();
             }
         }
@@ -306,6 +308,20 @@ namespace DiceomancerGamepad.Navigation
                 return;
             }
             PromptHUD.Instance?.HideModeHintBanner();
+
+            // Loot cards belong to LootManager, even when another card picker is still winding down.
+            var loot = LootManager.Instance;
+            if (uiState == UIShowingMenuState.NoUIShowing && loot != null &&
+                ReflectionHelpers.GetLootScene(loot)?.activeInHierarchy == true &&
+                ReflectionHelpers.GetLootBackButton(loot)?.activeInHierarchy == true &&
+                ReflectionHelpers.GetLootCards(loot)?.Count > 0)
+            {
+                ClearMenuOrViewRing();
+                _pickCardNav.Reset();
+                PromptHUD.Instance?.HideCardTopPrompts();
+                _nonBattleNav.UpdateLoot(_input);
+                return;
+            }
 
             // Priority 5: Pick Card Mode (discard/upgrade/remove/tutor)
             if (inPickCard)
