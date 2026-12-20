@@ -2,6 +2,7 @@ using SmallGames;
 using SmallGames.Fishing;
 using TachiEDialogue;
 using UI;
+using UI.ManaCustomColor;
 
 namespace DiceomancerGamepad.Navigation
 {
@@ -12,6 +13,9 @@ namespace DiceomancerGamepad.Navigation
     public static class SceneObjectTracker
     {
         public static MainMenu ActiveMainMenu;
+        public static CreditsPanel Credits;
+        public static ManaColorManager ManaColors;
+        public static TutorialGameOverScreen TutorialResult;
         public static GameOverScreen ActiveGameOver;
         public static TachiEDialogueBuilder ActiveDialogue;
         public static FishingRod ActiveFishingRod;

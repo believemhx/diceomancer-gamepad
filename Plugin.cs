@@ -15,7 +15,7 @@ namespace DiceomancerGamepad
     {
         public const string PluginGuid = "com.mhx.diceomancer.gamepad";
         public const string PluginName = "Diceomancer Gamepad & QoL";
-        public const string PluginVersion = "1.0.1";
+        public const string PluginVersion = "1.0.2";
 
         public static ManualLogSource Log { get; private set; }
         public static Plugin Instance { get; private set; }

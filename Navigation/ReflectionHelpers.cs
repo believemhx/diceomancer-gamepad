@@ -66,10 +66,13 @@ namespace DiceomancerGamepad.Navigation
         private static readonly MethodInfo RnmIsBlock = AccessTools.Method(typeof(RollNumberManager), "IsBlock");
         private static readonly MethodInfo RnmChosenARNumber = AccessTools.Method(typeof(RollNumberManager), "ChosenARNumber");
 
-        // RelicHolder
+        // RelicHolder / ActivatedRelicManager
         private static readonly MethodInfo RhTryActiveRelic = AccessTools.Method(typeof(RelicHolder), "TryActiveRelic");
         private static readonly MethodInfo RhCanBeActive = AccessTools.Method(typeof(RelicHolder), "CanBeActive");
         private static readonly MethodInfo RhTryBuyRelic = AccessTools.Method(typeof(RelicHolder), "TryToBuyRelic");
+        private static readonly FieldInfo RmActivatedRelicManager = AccessTools.Field(typeof(RelicManager), "activatedRelicManager");
+        private static readonly FieldInfo ArmSlotBackground = AccessTools.Field(typeof(ActivatedRelicManager), "slotBackground");
+        private static readonly FieldInfo ArmSlotTransforms = AccessTools.Field(typeof(ActivatedRelicManager), "activatedRelicTransforms");
 
         // LootManager
         private static readonly FieldInfo LmAllLootCards = AccessTools.Field(typeof(LootManager), "allLootCards");
@@ -89,18 +92,36 @@ namespace DiceomancerGamepad.Navigation
         // Map
         private static readonly FieldInfo MvMapNodes = AccessTools.Field(typeof(MapView), "_mapNodes");
         private static readonly FieldInfo MvScrollNonUI = AccessTools.Field(typeof(MapView), "_scrollNonUI");
+        private static readonly FieldInfo MvFirstParent = AccessTools.Field(typeof(MapView), "_firstParent");
         private static readonly FieldInfo SnuiCurrentRelX = AccessTools.Field(typeof(ScrollNonUI), "currentRelX");
+        private static readonly FieldInfo SnuiMinX = AccessTools.Field(typeof(ScrollNonUI), "_minX");
+        private static readonly FieldInfo SnuiMaxX = AccessTools.Field(typeof(ScrollNonUI), "_maxX");
+        private static readonly MethodInfo MnOnMouseEnter = AccessTools.Method(typeof(MapNode), "OnMouseEnter");
+        private static readonly MethodInfo MnOnMouseExit = AccessTools.Method(typeof(MapNode), "OnMouseExit");
 
-        // UIManager / MainMenu
+        // UIManager / MainMenu / PauseMenu / OnSpotRest
         private static readonly FieldInfo UmEndTurnButton = AccessTools.Field(typeof(UIManager), "endTurnButton");
         private static readonly FieldInfo UmEndTurnButtonObj = AccessTools.Field(typeof(UIManager), "endTurnButtonObj");
+        private static readonly FieldInfo UmBackButton = AccessTools.Field(typeof(UIManager), "backButton");
+        private static readonly FieldInfo UmCloseMapButton = AccessTools.Field(typeof(UIManager), "closeMapButton");
         private static readonly FieldInfo MmMenuButtons = AccessTools.Field(typeof(MainMenu), "_menuButtons");
         private static readonly FieldInfo MmNewGamePanel = AccessTools.Field(typeof(MainMenu), "newGamePanel");
         private static readonly FieldInfo MmAbandonPanel = AccessTools.Field(typeof(MainMenu), "abandonRunAndStartNewGamePanel");
+        private static readonly FieldInfo PmExitCardButton = AccessTools.Field(typeof(PauseMenu), "exitCardButton");
+        private static readonly FieldInfo PmBackToMainMenuButton = AccessTools.Field(typeof(PauseMenu), "backToMainMenuButton");
+        private static readonly FieldInfo OsmRestButton = AccessTools.Field(typeof(OnSpotRestManager), "restOnSpotButton");
+
+        // Enemy & Player Ability tooltips/highlights
+        private static readonly FieldInfo EnemyTooltipTrigger = AccessTools.Field(typeof(CharacterEnemy), "_tooltipTrigger");
+        private static readonly MethodInfo EnemyUpdateTooltip = AccessTools.Method(typeof(CharacterEnemy), "UpdateTooltip");
+        private static readonly FieldInfo PlayerAbilities = AccessTools.Field(typeof(CharacterPlayer), "playerAbilityManager");
+        private static readonly MethodInfo PamSetHighlight = AccessTools.Method(typeof(PlayerAbilityManager), "SetHighlightAbility");
+        private static readonly MethodInfo PamUnHighlight = AccessTools.Method(typeof(PlayerAbilityManager), "UnHighlightAbility");
 
         // PickCardManager
         private static readonly FieldInfo PcmPool = AccessTools.Field(typeof(PickCardManager), "_pickCardsPool");
         private static readonly FieldInfo PcmIsViewBattlefield = AccessTools.Field(typeof(PickCardManager), "_isViewBattlefield");
+        private static readonly FieldInfo PcmViewBattlefieldButton = AccessTools.Field(typeof(PickCardManager), "viewBattlefieldButton");
 
         // TooltipSystem
         private static readonly MethodInfo TsToggleLock = AccessTools.Method(typeof(TooltipSystem), "ToggleLockTooltip");
@@ -226,6 +247,45 @@ namespace DiceomancerGamepad.Navigation
         public static void RelicTryActivate(RelicHolder holder) => RhTryActiveRelic?.Invoke(holder, null);
         public static void RelicTryBuy(RelicHolder holder) => RhTryBuyRelic?.Invoke(holder, null);
 
+        public static bool TryGetActiveRelicPanelBounds(RelicManager rm, out Bounds bounds)
+        {
+            bounds = default;
+            if (rm == null) return false;
+            var arm = RmActivatedRelicManager?.GetValue(rm) as ActivatedRelicManager;
+            if (arm == null) return false;
+
+            bool hasBounds = false;
+            var bg = ArmSlotBackground?.GetValue(arm) as SpriteRenderer;
+            if (bg != null && bg.gameObject.activeInHierarchy && bg.bounds.size.sqrMagnitude > 0.001f)
+            {
+                bounds = bg.bounds;
+                hasBounds = true;
+            }
+
+            if (ArmSlotTransforms?.GetValue(arm) is List<Transform> slots)
+            {
+                for (int i = 0; i < slots.Count; i++)
+                {
+                    var st = slots[i];
+                    if (st == null || !st.gameObject.activeInHierarchy) continue;
+                    var sr = st.GetComponentInChildren<SpriteRenderer>();
+                    if (sr != null && sr.bounds.size.sqrMagnitude > 0.001f)
+                    {
+                        if (!hasBounds) { bounds = sr.bounds; hasBounds = true; }
+                        else bounds.Encapsulate(sr.bounds);
+                    }
+                    else
+                    {
+                        Bounds pt = new Bounds(st.position, new Vector3(0.8f, 0.8f, 0f));
+                        if (!hasBounds) { bounds = pt; hasBounds = true; }
+                        else bounds.Encapsulate(pt);
+                    }
+                }
+            }
+
+            return hasBounds;
+        }
+
         // Loot helpers
         public static List<CardBase> GetLootCards(LootManager lm) => lm != null ? LmAllLootCards?.GetValue(lm) as List<CardBase> : null;
         public static List<LootRelicOption> GetLootRelics(LootManager lm) => lm != null ? LmAllLootRelics?.GetValue(lm) as List<LootRelicOption> : null;
@@ -244,18 +304,58 @@ namespace DiceomancerGamepad.Navigation
         // Map
         public static List<MapNode> GetMapNodes(MapView mv) => mv != null ? MvMapNodes?.GetValue(mv) as List<MapNode> : null;
         public static ScrollNonUI GetMapScroller(MapView mv) => mv != null ? MvScrollNonUI?.GetValue(mv) as ScrollNonUI : null;
+        public static GameObject GetMapFirstParent(MapView mv) => mv != null ? MvFirstParent?.GetValue(mv) as GameObject : null;
         public static float GetScrollNonUIRelX(ScrollNonUI s) => s != null && SnuiCurrentRelX != null ? (float)SnuiCurrentRelX.GetValue(s) : 0f;
+        public static bool TryGetScrollNonUILimits(ScrollNonUI s, out float minX, out float maxX)
+        {
+            minX = 0f;
+            maxX = 0f;
+            if (s == null || SnuiMinX == null || SnuiMaxX == null) return false;
+            minX = (float)SnuiMinX.GetValue(s);
+            maxX = (float)SnuiMaxX.GetValue(s);
+            return true;
+        }
+        public static void MapNodeHoverEnter(MapNode node) { if (node != null) MnOnMouseEnter?.Invoke(node, null); }
+        public static void MapNodeHoverExit(MapNode node) { if (node != null) MnOnMouseExit?.Invoke(node, null); }
 
-        // UIManager & MainMenu
+        // UIManager & MainMenu & PauseMenu & Rest
         public static Button GetEndTurnButton(UIManager um) => um != null ? UmEndTurnButton?.GetValue(um) as Button : null;
         public static GameObject GetEndTurnButtonObj(UIManager um) => um != null ? UmEndTurnButtonObj?.GetValue(um) as GameObject : null;
+        public static GameObject GetUIManagerBackButton(UIManager um) => um != null ? UmBackButton?.GetValue(um) as GameObject : null;
+        public static Image GetUIManagerCloseMapButton(UIManager um) => um != null ? UmCloseMapButton?.GetValue(um) as Image : null;
         public static MainMenuButton[] GetMainMenuButtons(MainMenu mm) => mm != null ? MmMenuButtons?.GetValue(mm) as MainMenuButton[] : null;
         public static StartNewGamePanel GetNewGamePanel(MainMenu mm) => mm != null ? MmNewGamePanel?.GetValue(mm) as StartNewGamePanel : null;
         public static AbandonRunPanel GetAbandonPanel(MainMenu mm) => mm != null ? MmAbandonPanel?.GetValue(mm) as AbandonRunPanel : null;
+        public static Button GetPauseExitCardButton(PauseMenu pm) => pm != null ? PmExitCardButton?.GetValue(pm) as Button : null;
+        public static Button GetPauseBackToMainMenuButton(PauseMenu pm) => pm != null ? PmBackToMainMenuButton?.GetValue(pm) as Button : null;
+        public static RestOnSpotButton GetOnSpotRestButton() => OnSpotRestManager.Instance != null ? OsmRestButton?.GetValue(OnSpotRestManager.Instance) as RestOnSpotButton : null;
+
+        // Enemy & Player Ability tooltips/highlights
+        public static TooltipTrigger GetEnemyTooltipTrigger(CharacterEnemy enemy) => enemy != null ? EnemyTooltipTrigger?.GetValue(enemy) as TooltipTrigger : null;
+        public static void UpdateEnemyTooltip(CharacterEnemy enemy)
+        {
+            if (enemy != null && EnemyUpdateTooltip != null && EnemyUpdateTooltip.GetParameters().Length == 0)
+            {
+                EnemyUpdateTooltip.Invoke(enemy, null);
+            }
+        }
+        public static PlayerAbilityManager GetPlayerAbilityManager(CharacterPlayer player) =>
+            player != null && PamSetHighlight != null && PamUnHighlight != null
+                ? PlayerAbilities?.GetValue(player) as PlayerAbilityManager : null;
+
+        public static void PlayerAbilitySetHighlight(PlayerAbilityManager pam, int index)
+        {
+            PamSetHighlight.Invoke(pam, new object[] { index });
+        }
+        public static void PlayerAbilityUnHighlight(PlayerAbilityManager pam)
+        {
+            if (pam != null) PamUnHighlight?.Invoke(pam, null);
+        }
 
         // PickCard
         public static List<CardBase> GetPickCardPool(PickCardManager pcm) => pcm != null ? PcmPool?.GetValue(pcm) as List<CardBase> : null;
         public static bool IsPickCardViewingBattlefield(PickCardManager pcm) => pcm != null && PcmIsViewBattlefield != null && (bool)PcmIsViewBattlefield.GetValue(pcm);
+        public static GameObject GetPickCardViewBattlefieldButton(PickCardManager pcm) => pcm != null ? PcmViewBattlefieldButton?.GetValue(pcm) as GameObject : null;
 
         // Tooltip
         public static void ToggleLockTooltip()
@@ -295,9 +395,12 @@ namespace DiceomancerGamepad.Navigation
             return false;
         }
 
+        public static bool IsFishingRunning(FishingRod rod) =>
+            rod != null && FrTimerRunning?.GetValue(rod) is true;
+
         public static bool TryTriggerFishingClick(FishingRod rod)
         {
-            if (rod != null && FrTimerRunning != null && (bool)FrTimerRunning.GetValue(rod))
+            if (IsFishingRunning(rod))
             {
                 FrOnClick?.Invoke(rod, null);
                 return true;

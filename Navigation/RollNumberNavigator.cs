@@ -28,6 +28,17 @@ namespace DiceomancerGamepad.Navigation
         private CardBase _lastHandBrowseVisual;
         private float _cancelHoldTimer;
         private bool _cancelTriggered;
+        private bool _waitForRelease;
+
+        public void SuspendForSettings()
+        {
+            _waitForRelease = true;
+            if (_cancelHoldTimer > 0f) PromptHUD.Instance?.HideRadialHold();
+            _cancelHoldTimer = 0f;
+            _cancelTriggered = false;
+            PromptHUD.Instance?.HideModeHintBanner();
+            PromptHUD.Instance?.HideCardTopPrompts();
+        }
 
         private const float CancelHoldSeconds = 0.45f;
 
@@ -182,8 +193,8 @@ namespace DiceomancerGamepad.Navigation
                 );
             }
 
-            // A: Confirm & alter focused RNumber
-            if (input.ADown && _focusedNumber != null && validNumbers.Contains(_focusedNumber))
+            // A or Y: Confirm & alter focused RNumber
+            if ((input.ADown || input.YDown) && _focusedNumber != null && validNumbers.Contains(_focusedNumber))
             {
                 RNumber chosen = _focusedNumber;
                 _focusedNumber = null;
@@ -279,8 +290,8 @@ namespace DiceomancerGamepad.Navigation
                 new PromptEntry(XboxIcon.B, "长按放弃(扣骰子)")
             );
 
-            // A pulls the selected hand card up to center and focuses its RNumbers!
-            if (input.ADown)
+            // A or Y pulls the selected hand card up to center and focuses its RNumbers!
+            if (input.ADown || input.YDown)
             {
                 int chosenIdx = _handBrowseIdx;
                 ExitHandBrowse(cm);
@@ -296,12 +307,17 @@ namespace DiceomancerGamepad.Navigation
 
         private void HandleHoldCancelDice(XboxInputState input, float dt, RollNumberManager rnm)
         {
+            if (_waitForRelease)
+            {
+                if (input.BHeld && !input.BDown) return;
+                _waitForRelease = false;
+            }
             if (input.BHeld)
             {
                 if (_cancelTriggered) return;
                 _cancelHoldTimer += dt;
                 float p = Mathf.Clamp01(_cancelHoldTimer / CancelHoldSeconds);
-                PromptHUD.Instance?.ShowRadialHold(XboxIcon.B, "长按放弃改数(扣骰子)", p);
+                PromptHUD.Instance?.ShowPromptHold(XboxIcon.B, "放弃改数(扣骰子)", p, card: false);
                 if (_cancelHoldTimer >= CancelHoldSeconds)
                 {
                     _cancelTriggered = true;

@@ -19,7 +19,8 @@ namespace DiceomancerGamepad.UI
         DPadLR,
         DPadUD,
         Menu,
-        View
+        View,
+        DPadUp
     }
 
     /// <summary>
@@ -65,6 +66,7 @@ namespace DiceomancerGamepad.UI
                 XboxIcon.DPad => BuildDPadIcon(true, true),
                 XboxIcon.DPadLR => BuildDPadIcon(true, false),
                 XboxIcon.DPadUD => BuildDPadIcon(false, true),
+                XboxIcon.DPadUp => BuildDPadIcon(false, true, upOnly: true),
                 XboxIcon.Menu => BuildMenuIcon(),
                 XboxIcon.View => BuildViewIcon(),
                 _ => BuildFaceButton(ColorA, "A")
@@ -348,7 +350,7 @@ namespace DiceomancerGamepad.UI
             return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
         }
 
-        private static Sprite BuildDPadIcon(bool highlightLR, bool highlightUD)
+        private static Sprite BuildDPadIcon(bool highlightLR, bool highlightUD, bool upOnly = false)
         {
             const int size = 64;
             var tex = CreateTex(size, size);
@@ -373,7 +375,7 @@ namespace DiceomancerGamepad.UI
                     bool isVertArm = Mathf.Abs(p.y) > 8.5f && Mathf.Abs(p.x) <= 8.5f;
                     Color col = ColorDarkBody;
                     if (isHorizArm && highlightLR) col = new Color(0.95f, 0.95f, 0.98f, 1f);
-                    else if (isVertArm && highlightUD) col = new Color(0.95f, 0.95f, 0.98f, 1f);
+                    else if (isVertArm && highlightUD && (!upOnly || p.y > 0f)) col = new Color(0.95f, 0.95f, 0.98f, 1f);
                     else col = new Color(0.28f, 0.30f, 0.36f, 1f);
 
                     float border = Mathf.Clamp01(1.5f - Mathf.Abs(d + 1.2f));

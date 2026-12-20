@@ -34,9 +34,9 @@ namespace DiceomancerGamepad.Core
 
     /// <summary>
     /// Provides dual-mode Quick SL:
-    /// 1. RestartCurrentNode (F9 / Hold LB+RB+View / Top-Bar Icon 1):
+    /// 1. RestartCurrentNode (F9 / LB + Hold RB / Top-Bar Icon 1):
     ///    Direct fast scene reload skipping map visual & redundant transition wipes -> straight back into Turn 1!
-    /// 2. ReturnToMap (F8 / Top-Bar Icon 2):
+    /// 2. ReturnToMap (F8 / LB + Hold LT / Top-Bar Icon 2):
     ///    Reload save and stay on Map to choose another route/node.
     /// </summary>
     public class QuickSLModule : MonoBehaviour
@@ -138,7 +138,8 @@ namespace DiceomancerGamepad.Core
                 _holdMapTimer = 0f;
                 _holdBattleTimer += unscaledDt;
                 float progress = Mathf.Clamp01(_holdBattleTimer / target);
-                PromptHUD.Instance?.ShowRadialHold(XboxIcon.RB, "极速重开本场 SL", progress);
+                var targetButton = VanillaUIInjector.TopSLBattleButton;
+                PromptHUD.Instance?.ShowRadialHold(XboxIcon.RB, "重开本场", progress, targetButton != null ? targetButton.transform : null);
 
                 if (_holdBattleTimer >= target)
                 {
@@ -152,7 +153,8 @@ namespace DiceomancerGamepad.Core
                 _holdBattleTimer = 0f;
                 _holdMapTimer += unscaledDt;
                 float progress = Mathf.Clamp01(_holdMapTimer / target);
-                PromptHUD.Instance?.ShowRadialHold(XboxIcon.LT, "返回地图重选节点", progress);
+                var targetButton = VanillaUIInjector.TopSLMapButton;
+                PromptHUD.Instance?.ShowRadialHold(XboxIcon.LT, "重选节点", progress, targetButton != null ? targetButton.transform : null);
 
                 if (_holdMapTimer >= target)
                 {

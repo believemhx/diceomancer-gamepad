@@ -17,14 +17,27 @@ namespace DiceomancerGamepad.UI
         }
     }
 
+    public enum BadgeAnchor
+    {
+        Left,
+        Right,
+        Top,
+        Bottom,
+        TopLeft,
+        TopRight,
+        BottomLeft,
+        BottomRight,
+        Center
+    }
+
     /// <summary>
     /// Clutter-free Xbox HUD:
-    /// - NO bottom bar obstructing hand cards!
-    /// - Floating top-of-card action pill (e.g. [A] 出牌  [X] 转法力 above the focused card)
+    /// - NO bottom bar obstructing hand cards or buttons!
+    /// - Per-button inline Xbox badges placed cleanly OUTSIDE button edges via exact RectTransform/World bounds
+    /// - Floating top-of-card action pill (e.g. [A] 打出  [X] 转法力 above the focused card)
     /// - On-demand LB Function Layer overlay (shown cleanly near top-center only while holding LB)
-    /// - Tiny unobtrusive [LB] 功能键 indicator in top-right corner
-    /// - 360° Radial Hold-Charge Ring for every hold-to-trigger action (LB+RB, LB+LT, RT hold)
-    /// - Golden focus highlight frame & inline world badges
+    /// - 360° Radial Hold-Charge Ring for every hold-to-trigger action (LB+RB, LB+LT, RT hold, B hold)
+    /// - Golden focus highlight frame & inline world/UI badges
     /// </summary>
     public class PromptHUD : MonoBehaviour
     {
@@ -73,6 +86,7 @@ namespace DiceomancerGamepad.UI
         // 5. Inline World/UI Key Badges
         private readonly List<InlineBadgeSlot> _inlineBadges = new List<InlineBadgeSlot>();
         private int _usedInlineBadges;
+        private readonly Vector3[] _badgeCornersScratch = new Vector3[4];
 
         // 6. 360° Radial Hold-Charge Ring
         private GameObject _holdRingRoot;
@@ -81,6 +95,12 @@ namespace DiceomancerGamepad.UI
         private Image _holdRingCenterIcon;
         private Text _holdRingLabel;
         private bool _holdRingActive;
+        private Transform _holdTarget;
+        private RectTransform _holdCaption;
+        private readonly Dictionary<XboxIcon, Transform> _cardIcons = new();
+        private readonly Dictionary<XboxIcon, Transform> _hintIcons = new();
+        private bool _holdOnIcon;
+        private int _holdFrame;
 
         // 7. Virtual Cursor Reticle
         private RectTransform _cursorReticle;
@@ -138,7 +158,7 @@ namespace DiceomancerGamepad.UI
             rect.anchorMin = new Vector2(0.5f, 1f);
             rect.anchorMax = new Vector2(0.5f, 1f);
             rect.pivot = new Vector2(0.5f, 1f);
-            rect.anchoredPosition = new Vector2(0f, -86f);
+            rect.anchoredPosition = new Vector2(0f, -152f);
 
             var bg = barGo.AddComponent<Image>();
             bg.sprite = VanillaArtFactory.GetVanillaPromptRibbonSprite();
@@ -318,15 +338,15 @@ namespace DiceomancerGamepad.UI
             _focusFrameImage.type = Image.Type.Sliced;
             _focusFrameImage.raycastTarget = false;
 
-            // Floating badge attached cleanly to top-right corner of focus frame (never blocks bottom text!)
+            // Floating badge tightly hugging the bottom-right corner of focus frame (never collides with BottomLeft fixed shortcuts!)
             var badgeGo = new GameObject("FocusBadge");
             badgeGo.transform.SetParent(go.transform, false);
             _focusBadge = badgeGo.AddComponent<RectTransform>();
-            _focusBadge.anchorMin = new Vector2(1f, 1f);
-            _focusBadge.anchorMax = new Vector2(1f, 1f);
+            _focusBadge.anchorMin = new Vector2(1f, 0f);
+            _focusBadge.anchorMax = new Vector2(1f, 0f);
             _focusBadge.pivot = new Vector2(0.5f, 0.5f);
-            _focusBadge.anchoredPosition = new Vector2(-4f, -4f);
-            _focusBadge.sizeDelta = new Vector2(32f, 32f);
+            _focusBadge.anchoredPosition = new Vector2(-6f, 6f);
+            _focusBadge.sizeDelta = new Vector2(26f, 26f);
 
             _focusBadgeIcon = badgeGo.AddComponent<Image>();
             _focusBadgeIcon.sprite = XboxIconFactory.GetIcon(XboxIcon.A);
@@ -338,7 +358,7 @@ namespace DiceomancerGamepad.UI
 
         private void BuildInlineBadges(Transform parent)
         {
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 16; i++)
             {
                 var go = new GameObject($"InlineBadge_{i}");
                 go.transform.SetParent(parent, false);
@@ -351,6 +371,11 @@ namespace DiceomancerGamepad.UI
                 var img = go.AddComponent<Image>();
                 img.preserveAspect = true;
                 img.raycastTarget = false;
+
+                var shadow = go.AddComponent<Shadow>();
+                shadow.effectColor = new Color(0.05f, 0.03f, 0.01f, 0.55f);
+                shadow.effectDistance = new Vector2(0f, -2f);
+
                 go.SetActive(false);
 
                 _inlineBadges.Add(new InlineBadgeSlot { Root = go, Rect = rect, Icon = img });
@@ -362,21 +387,17 @@ namespace DiceomancerGamepad.UI
             _holdRingRoot = new GameObject("RadialHoldChargeWidget");
             _holdRingRoot.transform.SetParent(parent, false);
             _holdRingRect = _holdRingRoot.AddComponent<RectTransform>();
-            _holdRingRect.anchorMin = new Vector2(0.5f, 0.5f);
-            _holdRingRect.anchorMax = new Vector2(0.5f, 0.5f);
+            _holdRingRect.anchorMin = _holdRingRect.anchorMax = Vector2.zero;
             _holdRingRect.pivot = new Vector2(0.5f, 0.5f);
-            _holdRingRect.anchoredPosition = new Vector2(0f, 150f);
-            _holdRingRect.sizeDelta = new Vector2(260f, 150f);
+            _holdRingRect.sizeDelta = new Vector2(46f, 46f);
 
             // Dark circular backdrop
             var circleGo = new GameObject("CircleBg");
             circleGo.transform.SetParent(_holdRingRoot.transform, false);
             var cRt = circleGo.AddComponent<RectTransform>();
-            cRt.anchorMin = new Vector2(0.5f, 1f);
-            cRt.anchorMax = new Vector2(0.5f, 1f);
-            cRt.pivot = new Vector2(0.5f, 1f);
-            cRt.anchoredPosition = Vector2.zero;
-            cRt.sizeDelta = new Vector2(102f, 102f);
+            cRt.anchorMin = Vector2.zero;
+            cRt.anchorMax = Vector2.one;
+            cRt.offsetMin = cRt.offsetMax = Vector2.zero;
 
             var bgImg = circleGo.AddComponent<Image>();
             bgImg.sprite = XboxIconFactory.GetCircleBackdropSprite();
@@ -419,7 +440,7 @@ namespace DiceomancerGamepad.UI
             iRt.anchorMin = new Vector2(0.5f, 0.5f);
             iRt.anchorMax = new Vector2(0.5f, 0.5f);
             iRt.pivot = new Vector2(0.5f, 0.5f);
-            iRt.sizeDelta = new Vector2(54f, 38f);
+            iRt.sizeDelta = new Vector2(33f, 24f);
             _holdRingCenterIcon = iconGo.AddComponent<Image>();
             _holdRingCenterIcon.preserveAspect = true;
             _holdRingCenterIcon.raycastTarget = false;
@@ -428,11 +449,8 @@ namespace DiceomancerGamepad.UI
             var lblBgGo = new GameObject("LabelPill");
             lblBgGo.transform.SetParent(_holdRingRoot.transform, false);
             var lRt = lblBgGo.AddComponent<RectTransform>();
-            lRt.anchorMin = new Vector2(0.5f, 0f);
-            lRt.anchorMax = new Vector2(0.5f, 0f);
-            lRt.pivot = new Vector2(0.5f, 0f);
-            lRt.anchoredPosition = new Vector2(0f, 4f);
-            lRt.sizeDelta = new Vector2(250f, 38f);
+            _holdCaption = lRt;
+            lRt.anchorMin = lRt.anchorMax = lRt.pivot = new Vector2(0.5f, 0.5f);
             var lBg = lblBgGo.AddComponent<Image>();
             lBg.sprite = XboxIconFactory.GetPillBgSprite();
             lBg.type = Image.Type.Sliced;
@@ -447,7 +465,7 @@ namespace DiceomancerGamepad.UI
             tRt.offsetMax = new Vector2(-10f, 0f);
             _holdRingLabel = txtGo.AddComponent<Text>();
             _holdRingLabel.font = ChineseFontHelper.GetUnityFont();
-            _holdRingLabel.fontSize = 19;
+            _holdRingLabel.fontSize = 16;
             _holdRingLabel.fontStyle = FontStyle.Bold;
             _holdRingLabel.alignment = TextAnchor.MiddleCenter;
             _holdRingLabel.color = new Color(1f, 0.95f, 0.80f, 1f);
@@ -634,7 +652,7 @@ namespace DiceomancerGamepad.UI
             if (!AreSamePrompts(_lastModeHintPrompts, entries))
             {
                 _lastModeHintPrompts = (PromptEntry[])entries.Clone();
-                RebuildPromptRow(_modeHintContainer, _modeHintItems, entries, 19, 25f);
+                RebuildPromptRow(_modeHintContainer, _modeHintItems, entries, 19, 25f, _hintIcons);
             }
 
             float halfW = Mathf.Max(180f, _modeHintContainer.rect.width * 0.5f + 16f);
@@ -683,7 +701,7 @@ namespace DiceomancerGamepad.UI
             if (!AreSamePrompts(_lastCardTopPrompts, entries))
             {
                 _lastCardTopPrompts = (PromptEntry[])entries.Clone();
-                RebuildPromptRow(_cardTopContent, _cardTopItems, entries, 18, 24f);
+                RebuildPromptRow(_cardTopContent, _cardTopItems, entries, 18, 24f, _cardIcons);
             }
 
             Vector2 canvasPos = ScreenToCanvasPoint(new Vector2(sp.x, sp.y)) + new Vector2(0f, verticalCanvasOffset);
@@ -709,27 +727,71 @@ namespace DiceomancerGamepad.UI
             }
         }
 
-        public void ShowRadialHold(XboxIcon icon, string label, float progress01)
+        public void ShowPromptHold(XboxIcon icon, string label, float progress, bool card)
         {
-            if (_holdRingRoot == null) return;
+            Transform target = null;
+            if (card ? _cardTopActive : _modeHintOpen)
+                (card ? _cardIcons : _hintIcons).TryGetValue(icon, out target);
+            ShowRadialHold(icon, label, progress, target, onIcon: true);
+        }
+
+        public void ShowRadialHold(XboxIcon icon, string label, float progress01, Transform target, bool onIcon = false)
+        {
+            if (_holdRingRoot == null || !_promptsVisible || !ModConfig.ShowButtonPrompts.Value) return;
+            _holdFrame = Time.frameCount;
+            _holdTarget = target;
+            _holdOnIcon = onIcon;
             _holdRingActive = true;
             if (!_holdRingRoot.activeSelf) _holdRingRoot.SetActive(true);
-
             float p = Mathf.Clamp01(progress01);
             _holdRingFill.fillAmount = p;
             _holdRingCenterIcon.sprite = XboxIconFactory.GetIcon(icon);
             _holdRingLabel.text = label;
-
-            // Subtle elastic scale-up as charge builds to 100%
-            float s = 0.94f + p * 0.14f;
-            _holdRingRect.localScale = new Vector3(s, s, 1f);
             _holdRingFill.color = Color.Lerp(new Color(1f, 0.76f, 0.20f, 1f), new Color(1f, 0.42f, 0.12f, 1f), p);
+        }
+
+        private void LateUpdate()
+        {
+            if (!_holdRingActive) return;
+            if (_holdFrame != Time.frameCount)
+            {
+                HideRadialHold();
+                return;
+            }
+
+            // Resolve after the card pill and banner have followed their moving targets.
+            var canvas = _canvasRect.rect.size;
+            Vector2 pos = new Vector2(canvas.x * 0.5f, _holdOnIcon ? 136f : canvas.y - 90f);
+            bool anchored = false;
+            if (_holdTarget != null && _holdTarget.gameObject.activeInHierarchy &&
+                TryGetTransformCanvasBounds(_holdTarget, out var min, out var max) &&
+                max.x > 0f && max.y > 0f && min.x < canvas.x && min.y < canvas.y)
+            {
+                anchored = true;
+                pos = _holdOnIcon ? (min + max) * 0.5f : BottomLeftBadgeCenter(min, max);
+            }
+
+            bool compact = anchored && _holdOnIcon;
+            float diameter = compact ? 36f : 46f;
+            _holdRingRect.sizeDelta = Vector2.one * diameter;
+            _holdRingCenterIcon.rectTransform.sizeDelta = compact ? new Vector2(27f, 21f) : new Vector2(33f, 24f);
+            pos = ClampBadgeToCanvas(pos, _holdRingRect.sizeDelta);
+            _holdRingRect.anchoredPosition = pos;
+            _holdCaption.gameObject.SetActive(!compact);
+            if (!compact)
+            {
+                float width = Mathf.Clamp(_holdRingLabel.preferredWidth + 26f, 86f, canvas.x - 16f);
+                _holdCaption.sizeDelta = new Vector2(width, 30f);
+                float x = Mathf.Clamp(pos.x, width * 0.5f + 8f, canvas.x - width * 0.5f - 8f);
+                _holdCaption.anchoredPosition = new Vector2(x - pos.x, pos.y < 70f ? 41f : -41f);
+            }
         }
 
         public void HideRadialHold()
         {
             if (!_holdRingActive) return;
             _holdRingActive = false;
+            _holdTarget = null;
             if (_holdRingRoot != null && _holdRingRoot.activeSelf)
             {
                 _holdRingRoot.SetActive(false);
@@ -747,8 +809,10 @@ namespace DiceomancerGamepad.UI
             return true;
         }
 
-        private static void RebuildPromptRow(RectTransform container, List<GameObject> pool, PromptEntry[] entries, int fontSize, float iconSize)
+        private static void RebuildPromptRow(RectTransform container, List<GameObject> pool, PromptEntry[] entries, int fontSize, float iconSize,
+            Dictionary<XboxIcon, Transform> icons = null)
         {
+            icons?.Clear();
             foreach (var obj in pool)
             {
                 if (obj != null) Destroy(obj);
@@ -805,6 +869,7 @@ namespace DiceomancerGamepad.UI
 
                 var iconGo = new GameObject("Icon");
                 iconGo.transform.SetParent(item.transform, false);
+                if (icons != null) icons[entry.Icon] = iconGo.transform;
                 var iconImg = iconGo.AddComponent<Image>();
                 iconImg.sprite = XboxIconFactory.GetIcon(entry.Icon);
                 iconImg.preserveAspect = true;
@@ -910,6 +975,24 @@ namespace DiceomancerGamepad.UI
             ShowFocusAtScreenRect(new Vector2(sp.x, sp.y), new Vector2(canvasSize.x / scale.x, canvasSize.y / scale.y), badge);
         }
 
+        public void ShowFocusAtWorldBounds(Bounds worldBounds, Vector3 fallbackPos, Vector2 fallbackCanvasSize, XboxIcon? badge = XboxIcon.A, Camera cam = null)
+        {
+            Camera c = cam != null ? cam : Camera.main;
+            if (c != null && worldBounds.size.sqrMagnitude > 0.001f)
+            {
+                Vector3 bl = c.WorldToScreenPoint(new Vector3(worldBounds.min.x, worldBounds.min.y, worldBounds.center.z));
+                Vector3 tr = c.WorldToScreenPoint(new Vector3(worldBounds.max.x, worldBounds.max.y, worldBounds.center.z));
+                if (bl.z > 0f && tr.z > 0f)
+                {
+                    Vector2 center = new Vector2((bl.x + tr.x) * 0.5f, (bl.y + tr.y) * 0.5f);
+                    Vector2 size = new Vector2(Mathf.Abs(tr.x - bl.x) + 10f, Mathf.Abs(tr.y - bl.y) + 10f);
+                    ShowFocusAtScreenRect(center, size, badge);
+                    return;
+                }
+            }
+            ShowFocusAtWorldPoint(fallbackPos, fallbackCanvasSize, badge, c);
+        }
+
         public void HideFocusFrame()
         {
             _focusActive = false;
@@ -943,10 +1026,218 @@ namespace DiceomancerGamepad.UI
             if (!_promptsVisible || !ModConfig.ShowButtonPrompts.Value) return;
             if (_usedInlineBadges >= _inlineBadges.Count) return;
 
-            var slot = _inlineBadges[_usedInlineBadges++];
+            Vector2 size = GetInlineBadgeSize(icon);
+            Vector2 canvasPos = ClampBadgeToCanvas(ScreenToCanvasPoint(screenPos) + canvasOffset, size);
+            AssignInlineBadgeSlot(canvasPos, size, icon);
+        }
+
+        /// <summary>
+        /// Follow the visible text or sprite of the selected menu entry.
+        /// </summary>
+        public void PlaceMenuBadge(Transform target, TextMeshProUGUI text = null)
+        {
+            if (target == null || !_promptsVisible || !ModConfig.ShowButtonPrompts.Value) return;
+            // Use rendered glyph bounds rather than the full width of the menu row.
+            if (text != null && text.isActiveAndEnabled && text.textBounds.size.x > 0f)
+            {
+                var canvas = text.canvas;
+                var camera = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay
+                    ? canvas.worldCamera ?? Camera.main : null;
+                var bounds = text.textBounds;
+                var corner = text.transform.TransformPoint(new Vector3(bounds.max.x, bounds.min.y, 0f));
+                var point = RectTransformUtility.WorldToScreenPoint(camera, corner);
+                PlaceInlineBadgeScreen(point, XboxIcon.A, new Vector2(15f, 4f));
+                return;
+            }
+            PlaceInlineBadgeOnTransform(target, XboxIcon.A, BadgeAnchor.BottomRight, -4f);
+        }
+
+        public void PlaceInlineBadgeOnTransform(Transform target, XboxIcon icon, BadgeAnchor anchor = BadgeAnchor.BottomLeft, float margin = 0f)
+        {
+            if (target == null || !_promptsVisible || !ModConfig.ShowButtonPrompts.Value) return;
+            if (_usedInlineBadges >= _inlineBadges.Count) return;
+
+            if (TryGetTransformCanvasBounds(target, out Vector2 minCanvas, out Vector2 maxCanvas))
+            {
+                PlaceInlineBadgeOnCanvasRect(minCanvas, maxCanvas, icon, anchor, margin);
+            }
+        }
+
+        /// <summary>
+        /// Places an inline Xbox badge cleanly relative to a world-space Bounds (e.g., sprite/collider/card/relic).
+        /// </summary>
+        public void PlaceInlineBadgeOnWorldBounds(Bounds worldBounds, XboxIcon icon, BadgeAnchor anchor = BadgeAnchor.BottomLeft, float margin = 0f, Camera cam = null)
+        {
+            if (!_promptsVisible || !ModConfig.ShowButtonPrompts.Value) return;
+            if (_usedInlineBadges >= _inlineBadges.Count) return;
+
+            Camera c = cam != null ? cam : Camera.main;
+            if (c == null) return;
+
+            Vector3 bl = c.WorldToScreenPoint(new Vector3(worldBounds.min.x, worldBounds.min.y, worldBounds.center.z));
+            Vector3 tr = c.WorldToScreenPoint(new Vector3(worldBounds.max.x, worldBounds.max.y, worldBounds.center.z));
+            if (bl.z < 0f || tr.z < 0f) return;
+
+            Vector2 c0 = ScreenToCanvasPoint(new Vector2(bl.x, bl.y));
+            Vector2 c1 = ScreenToCanvasPoint(new Vector2(tr.x, tr.y));
+            Vector2 minC = new Vector2(Mathf.Min(c0.x, c1.x), Mathf.Min(c0.y, c1.y));
+            Vector2 maxC = new Vector2(Mathf.Max(c0.x, c1.x), Mathf.Max(c0.y, c1.y));
+            PlaceInlineBadgeOnCanvasRect(minC, maxC, icon, anchor, margin);
+        }
+
+        private static Vector2 BottomLeftBadgeCenter(Vector2 min, Vector2 max)
+        {
+            return min + new Vector2(Mathf.Clamp((max.x - min.x) * 0.08f, 6f, 14f),
+                Mathf.Clamp((max.y - min.y) * 0.14f, 6f, 12f));
+        }
+
+        private void PlaceInlineBadgeOnCanvasRect(Vector2 minCanvas, Vector2 maxCanvas, XboxIcon icon, BadgeAnchor anchor, float margin)
+        {
+            Vector2 size = GetInlineBadgeSize(icon);
+            float halfW = size.x * 0.5f;
+            float halfH = size.y * 0.5f;
+            float rectW = Mathf.Max(1f, maxCanvas.x - minCanvas.x);
+            float rectH = Mathf.Max(1f, maxCanvas.y - minCanvas.y);
+            float cx = (minCanvas.x + maxCanvas.x) * 0.5f;
+            float cy = (minCanvas.y + maxCanvas.y) * 0.5f;
+
+            // Corner-hugging inset: slightly overlaps the corner rim ("压一个角") so badges never float far away
+            float insetX = Mathf.Clamp(rectW * 0.08f, 6f, 14f);
+            float insetY = Mathf.Clamp(rectH * 0.14f, 6f, 12f);
+
+            Vector2 pos;
+            switch (anchor)
+            {
+                case BadgeAnchor.Left:
+                    pos = new Vector2(minCanvas.x - halfW - margin, cy);
+                    break;
+                case BadgeAnchor.Right:
+                    pos = new Vector2(maxCanvas.x + halfW + margin, cy);
+                    break;
+                case BadgeAnchor.Top:
+                    pos = new Vector2(cx, maxCanvas.y + halfH + margin);
+                    break;
+                case BadgeAnchor.Bottom:
+                    pos = new Vector2(cx, minCanvas.y - halfH - margin);
+                    break;
+                case BadgeAnchor.TopLeft:
+                    pos = new Vector2(minCanvas.x + insetX - margin, maxCanvas.y - insetY + margin);
+                    break;
+                case BadgeAnchor.TopRight:
+                    pos = new Vector2(maxCanvas.x - insetX + margin, maxCanvas.y - insetY + margin);
+                    break;
+                case BadgeAnchor.BottomLeft:
+                    pos = BottomLeftBadgeCenter(minCanvas, maxCanvas) - Vector2.one * margin;
+                    break;
+                case BadgeAnchor.BottomRight:
+                    pos = new Vector2(maxCanvas.x - insetX + margin, minCanvas.y + insetY - margin);
+                    break;
+                default:
+                    pos = new Vector2(cx, cy);
+                    break;
+            }
+
+            AssignInlineBadgeSlot(ClampBadgeToCanvas(pos, size), size, icon);
+        }
+
+        private bool TryGetTransformCanvasBounds(Transform target, out Vector2 minCanvas, out Vector2 maxCanvas)
+        {
+            minCanvas = Vector2.zero;
+            maxCanvas = Vector2.zero;
+            if (target == null) return false;
+
+            // Prefer the Button's actual visible targetGraphic RectTransform when available to avoid oversized invisible wrapper rects
+            RectTransform rt = target as RectTransform;
+            var btn = target.GetComponent<Button>();
+            if (btn != null && btn.targetGraphic != null && btn.targetGraphic.gameObject.activeInHierarchy && btn.targetGraphic.rectTransform != null)
+            {
+                rt = btn.targetGraphic.rectTransform;
+            }
+
+            if (rt != null)
+            {
+                rt.GetWorldCorners(_badgeCornersScratch);
+                Canvas canvas = rt.GetComponentInParent<Canvas>();
+                Camera cam = (canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay)
+                    ? (canvas.worldCamera != null ? canvas.worldCamera : Camera.main)
+                    : null;
+
+                float minX = float.MaxValue, maxX = float.MinValue;
+                float minY = float.MaxValue, maxY = float.MinValue;
+                for (int i = 0; i < 4; i++)
+                {
+                    Vector3 sp = cam != null ? cam.WorldToScreenPoint(_badgeCornersScratch[i]) : _badgeCornersScratch[i];
+                    if (cam != null && sp.z < 0f) return false;
+                    Vector2 cp = ScreenToCanvasPoint(new Vector2(sp.x, sp.y));
+                    if (cp.x < minX) minX = cp.x;
+                    if (cp.x > maxX) maxX = cp.x;
+                    if (cp.y < minY) minY = cp.y;
+                    if (cp.y > maxY) maxY = cp.y;
+                }
+
+                // Guard against degenerate zero-size container RectTransforms
+                if (maxX - minX < 8f && maxY - minY < 8f)
+                {
+                    float cx = (minX + maxX) * 0.5f;
+                    float cy = (minY + maxY) * 0.5f;
+                    minCanvas = new Vector2(cx - 24f, cy - 20f);
+                    maxCanvas = new Vector2(cx + 24f, cy + 20f);
+                }
+                else
+                {
+                    minCanvas = new Vector2(minX, minY);
+                    maxCanvas = new Vector2(maxX, maxY);
+                }
+                return true;
+            }
+
+            // World-space: prefer SpriteRenderer tight visual bounds over potentially oversized Collider2D
+            Camera mainCam = Camera.main;
+            if (mainCam == null) return false;
+
+            Bounds wb;
+            var sr = target.GetComponentInChildren<SpriteRenderer>();
+            var col = target.GetComponent<Collider2D>();
+            if (sr != null && sr.bounds.size.sqrMagnitude > 0.001f)
+                wb = sr.bounds;
+            else if (col != null && col.bounds.size.sqrMagnitude > 0.001f)
+                wb = col.bounds;
+            else
+                wb = new Bounds(target.position, new Vector3(0.9f, 0.9f, 0f));
+
+            Vector3 bl = mainCam.WorldToScreenPoint(new Vector3(wb.min.x, wb.min.y, wb.center.z));
+            Vector3 tr = mainCam.WorldToScreenPoint(new Vector3(wb.max.x, wb.max.y, wb.center.z));
+            if (bl.z < 0f || tr.z < 0f) return false;
+
+            Vector2 c0 = ScreenToCanvasPoint(new Vector2(bl.x, bl.y));
+            Vector2 c1 = ScreenToCanvasPoint(new Vector2(tr.x, tr.y));
+            minCanvas = new Vector2(Mathf.Min(c0.x, c1.x), Mathf.Min(c0.y, c1.y));
+            maxCanvas = new Vector2(Mathf.Max(c0.x, c1.x), Mathf.Max(c0.y, c1.y));
+            return true;
+        }
+
+        private static Vector2 GetInlineBadgeSize(XboxIcon icon)
+        {
             bool isWide = icon == XboxIcon.LB || icon == XboxIcon.RB || icon == XboxIcon.LT || icon == XboxIcon.RT;
-            slot.Rect.sizeDelta = isWide ? new Vector2(44f, 28f) : new Vector2(30f, 30f);
-            slot.Rect.anchoredPosition = ScreenToCanvasPoint(screenPos) + canvasOffset;
+            return isWide ? new Vector2(36f, 23f) : new Vector2(26f, 26f);
+        }
+
+        private Vector2 ClampBadgeToCanvas(Vector2 pos, Vector2 size)
+        {
+            if (_canvasRect == null) return pos;
+            float padX = size.x * 0.5f + 8f;
+            float padY = size.y * 0.5f + 8f;
+            return new Vector2(
+                Mathf.Clamp(pos.x, padX, _canvasRect.rect.width - padX),
+                Mathf.Clamp(pos.y, padY, _canvasRect.rect.height - padY));
+        }
+
+        private void AssignInlineBadgeSlot(Vector2 canvasPos, Vector2 size, XboxIcon icon)
+        {
+            if (_usedInlineBadges >= _inlineBadges.Count) return;
+            var slot = _inlineBadges[_usedInlineBadges++];
+            slot.Rect.sizeDelta = size;
+            slot.Rect.anchoredPosition = canvasPos;
             slot.Icon.sprite = XboxIconFactory.GetIcon(icon);
             if (!slot.Root.activeSelf) slot.Root.SetActive(true);
         }

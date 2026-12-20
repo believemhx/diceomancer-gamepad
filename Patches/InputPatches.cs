@@ -12,6 +12,7 @@ using SmallGames;
 using SmallGames.Fishing;
 using TachiEDialogue;
 using UI;
+using UI.ManaCustomColor;
 using Utilities;
 using World;
 
@@ -85,6 +86,18 @@ namespace DiceomancerGamepad.Patches
         }
 
         // ==================== ZERO-OVERHEAD SCENE OBJECT TRACKING ====================
+
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(CreditsPanel), nameof(CreditsPanel.OpenCredit))]
+        private static void TrackCredits(CreditsPanel __instance) => SceneObjectTracker.Credits = __instance;
+
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(ManaColorManager), "OpenColorPickPanel")]
+        private static void TrackColors(ManaColorManager __instance) => SceneObjectTracker.ManaColors = __instance;
+
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(TutorialGameOverScreen), nameof(TutorialGameOverScreen.Initialize))]
+        private static void TrackTutorialResult(TutorialGameOverScreen __instance) => SceneObjectTracker.TutorialResult = __instance;
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(MainMenu), "Start")]

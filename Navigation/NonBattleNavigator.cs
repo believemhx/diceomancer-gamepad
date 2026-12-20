@@ -34,6 +34,7 @@ namespace DiceomancerGamepad.Navigation
         private int _lootIdx;
         private int _storyIdx;
         private int _restIdx;
+        private RestOptionBase _lastHoveredRest;
         private StoreEntry _focusedStoreItem;
         private Selectable _focusedSelectable;
         private bool _sliderEditMode;
@@ -41,6 +42,8 @@ namespace DiceomancerGamepad.Navigation
         private Transform _cachedSelectableRoot;
         private float _selectableCacheTime;
         private readonly List<Selectable> _cachedSelectables = new List<Selectable>();
+        private GameObject _cachedStoreScene;
+        private Button _cachedStoreLeaveBtn;
 
         private static readonly System.Reflection.FieldInfo PmExitGameCardField = HarmonyLib.AccessTools.Field(typeof(PauseMenu), "exitGameCard");
         private static readonly System.Reflection.FieldInfo PmAbandonRunCardField = HarmonyLib.AccessTools.Field(typeof(PauseMenu), "abandonRunCard");
@@ -59,10 +62,21 @@ namespace DiceomancerGamepad.Navigation
         public void Reset()
         {
             GamepadTooltipHelper.Clear();
+            ClearRestHover();
             _focusedStoreItem = null;
             _focusedSelectable = null;
             _sliderEditMode = false;
             _sliderRepeatTimer = 0f;
+        }
+
+        private void ClearRestHover()
+        {
+            if (_lastHoveredRest != null)
+            {
+                var ped = new PointerEventData(EventSystem.current);
+                _lastHoveredRest.OnPointerExit(ped);
+                _lastHoveredRest = null;
+            }
         }
 
         // ==================== MAIN MENU ====================
@@ -72,14 +86,14 @@ namespace DiceomancerGamepad.Navigation
             var newGamePanel = ReflectionHelpers.GetNewGamePanel(mainMenu);
             if (newGamePanel != null && newGamePanel.gameObject.activeInHierarchy)
             {
-                UpdateGenericUGUI(input, newGamePanel.transform, "选择选项", () => newGamePanel.gameObject.SetActive(false));
+                UpdateGenericUGUI(input, newGamePanel.transform, "选择选项", newGamePanel.HidePanel, allowYConfirmFocused: true);
                 return;
             }
 
             var abandonPanel = ReflectionHelpers.GetAbandonPanel(mainMenu);
             if (abandonPanel != null && abandonPanel.gameObject.activeInHierarchy)
             {
-                UpdateGenericUGUI(input, abandonPanel.transform, "确认操作", () => abandonPanel.gameObject.SetActive(false));
+                UpdateGenericUGUI(input, abandonPanel.transform, "确认操作", abandonPanel.HidePanel, allowYConfirmFocused: true);
                 return;
             }
 
@@ -129,15 +143,14 @@ namespace DiceomancerGamepad.Navigation
                 current.Select();
                 _lastMainMenuSelected = current;
             }
-            ShowFocusOnTransform(current.transform, new Vector2(280f, 70f), XboxIcon.A);
+            // MainMenuButton already renders a vivid vanilla orange selection highlight — no yellow focus box needed!
+            var hud = PromptHUD.Instance;
+            hud?.HideFocusFrame();
+            hud?.BeginInlineBadges();
+            hud?.PlaceMenuBadge(current.transform, current.GetComponentInChildren<TMPro.TextMeshProUGUI>());
+            hud?.EndInlineBadges();
 
-            PromptHUD.Instance?.SetPrompts(
-                new PromptEntry(XboxIcon.DPadUD, "切换选项"),
-                new PromptEntry(XboxIcon.A, "确认"),
-                new PromptEntry(XboxIcon.RS, "虚拟指针")
-            );
-
-            if (input.ADown)
+            if (input.ADown || input.YDown)
             {
                 current.OnClick();
             }
@@ -151,6 +164,7 @@ namespace DiceomancerGamepad.Navigation
 
             if (input.MenuDown)
             {
+                input.ConsumeMenuHold();
                 _sliderEditMode = false;
                 pm.Resume();
                 return;
@@ -158,10 +172,28 @@ namespace DiceomancerGamepad.Navigation
 
             // Detect whether ExitGame (回主菜单/退出游戏) or AbandonRun (放弃此局) confirmation card is centered
             SettingCardWhichCanCenter activeSubCard = GetActivePauseSubCard(pm);
+            var hud = PromptHUD.Instance;
+            hud?.HideModeHintBanner();
 
             if (activeSubCard != null)
             {
                 _sliderEditMode = false;
+
+                Button primaryConfirmBtn = FindPauseSubCardConfirmButton(pm, activeSubCard);
+                Button cancelBtn = FindPauseSubCardCancelButton(activeSubCard);
+
+                // Place [Y] and [B] tightly on BottomRight corner of Confirm / Cancel buttons on the card!
+                hud?.BeginInlineBadges();
+                if (primaryConfirmBtn != null && primaryConfirmBtn.gameObject.activeInHierarchy && primaryConfirmBtn.interactable)
+                {
+                    hud?.PlaceInlineBadgeOnTransform(primaryConfirmBtn.transform, XboxIcon.Y, BadgeAnchor.BottomLeft, 0f);
+                }
+                if (cancelBtn != null && cancelBtn.gameObject.activeInHierarchy && cancelBtn.interactable)
+                {
+                    hud?.PlaceInlineBadgeOnTransform(cancelBtn.transform, XboxIcon.B, BadgeAnchor.BottomLeft, 0f);
+                }
+                hud?.EndInlineBadges();
+
                 if (input.BDown)
                 {
                     TryCancelPauseSubCard(pm);
@@ -171,13 +203,21 @@ namespace DiceomancerGamepad.Navigation
                     return;
                 }
 
+                // Y directly confirms the primary action on the confirmation card (Y -> Y = instant Back to Main Menu!)
+                if (input.YDown && primaryConfirmBtn != null && primaryConfirmBtn.IsActive() && primaryConfirmBtn.IsInteractable())
+                {
+                    primaryConfirmBtn.onClick.Invoke();
+                    _selectableCacheTime = -1f;
+                    AudioManager.Instance?.PlaySFXOnce("UIButtonClick");
+                    return;
+                }
+
                 // Default focus directly onto the primary confirm button (e.g. 回主菜单) inside the centered card
                 if (_cachedSelectableRoot != activeSubCard.transform)
                 {
-                    var backBtn = PmBackToMainMenuBtnField?.GetValue(pm) as Button;
-                    if (backBtn != null && backBtn.transform.IsChildOf(activeSubCard.transform) && backBtn.IsActive() && backBtn.IsInteractable())
+                    if (primaryConfirmBtn != null && primaryConfirmBtn.IsActive() && primaryConfirmBtn.IsInteractable())
                     {
-                        _focusedSelectable = backBtn;
+                        _focusedSelectable = primaryConfirmBtn;
                     }
                     else
                     {
@@ -186,16 +226,11 @@ namespace DiceomancerGamepad.Navigation
                 }
 
                 UpdateGenericUGUI(input, activeSubCard.transform, "确认操作", null);
-                PromptHUD.Instance?.ShowModeHintBanner(
-                    new PromptEntry(XboxIcon.DPad, "选择按钮"),
-                    new PromptEntry(XboxIcon.A, "确认"),
-                    new PromptEntry(XboxIcon.B, "取消")
-                );
                 return;
             }
 
             // Quick shortcuts on main PauseMenu:
-            // Y = Instantly pop up「回主菜单 / 退出游戏」confirmation card (Y -> A = 2-tap Back to Main Menu!)
+            // Y = Instantly pop up「回主菜单 / 退出游戏」confirmation card (Y -> Y = 2-tap Back to Main Menu!)
             if (!pm.isInMainMenu && input.YDown)
             {
                 _sliderEditMode = false;
@@ -228,36 +263,72 @@ namespace DiceomancerGamepad.Navigation
 
             UpdateGenericUGUI(input, pm.transform, "设置菜单", null);
 
-            // Show clear parchment shortcut banner at bottom of PauseMenu
-            var hints = new List<PromptEntry>();
-            if (_focusedSelectable is Slider)
+            // Place crisp inline badges tightly on BottomRight corner of PauseMenu functional buttons!
+            hud?.BeginInlineBadges();
+            if (!pm.isInMainMenu)
             {
-                if (_sliderEditMode)
+                Button exitCardBtn = ReflectionHelpers.GetPauseExitCardButton(pm);
+                if (exitCardBtn != null && exitCardBtn.gameObject.activeInHierarchy && exitCardBtn.interactable)
                 {
-                    hints.Add(new PromptEntry(XboxIcon.DPadLR, "调节音量"));
-                    hints.Add(new PromptEntry(XboxIcon.A, "完成调节"));
-                    hints.Add(new PromptEntry(XboxIcon.B, "完成调节"));
-                }
-                else
-                {
-                    hints.Add(new PromptEntry(XboxIcon.DPad, "切换选项"));
-                    hints.Add(new PromptEntry(XboxIcon.LT, "减音量"));
-                    hints.Add(new PromptEntry(XboxIcon.RT, "加音量"));
-                    hints.Add(new PromptEntry(XboxIcon.A, "进入微调"));
-                    if (!pm.isInMainMenu) hints.Add(new PromptEntry(XboxIcon.Y, "回主菜单"));
-                    hints.Add(new PromptEntry(XboxIcon.X, "Mod设置"));
-                    hints.Add(new PromptEntry(XboxIcon.B, "返回"));
+                    hud?.PlaceInlineBadgeOnTransform(exitCardBtn.transform, XboxIcon.Y, BadgeAnchor.BottomLeft, 0f);
                 }
             }
-            else
+            var modBtnObj = VanillaUIInjector.PauseGamepadButtonObject;
+            if (modBtnObj != null && modBtnObj.activeInHierarchy)
             {
-                hints.Add(new PromptEntry(XboxIcon.DPad, "切换选项"));
-                hints.Add(new PromptEntry(XboxIcon.A, "确认/切换"));
-                if (!pm.isInMainMenu) hints.Add(new PromptEntry(XboxIcon.Y, "回主菜单"));
-                hints.Add(new PromptEntry(XboxIcon.X, "Mod设置"));
-                hints.Add(new PromptEntry(XboxIcon.B, "返回"));
+                hud?.PlaceInlineBadgeOnTransform(modBtnObj.transform, XboxIcon.X, BadgeAnchor.BottomLeft, 0f);
             }
-            PromptHUD.Instance?.ShowModeHintBanner(hints.ToArray());
+            if (_focusedSelectable is Slider slider && slider.gameObject.activeInHierarchy)
+            {
+                hud?.PlaceInlineBadgeOnTransform(slider.transform, XboxIcon.LT, BadgeAnchor.Left, 8f);
+                hud?.PlaceInlineBadgeOnTransform(slider.transform, XboxIcon.RT, BadgeAnchor.Right, 8f);
+            }
+            hud?.EndInlineBadges();
+        }
+
+        private static Button FindPauseSubCardConfirmButton(PauseMenu pm, SettingCardWhichCanCenter subCard)
+        {
+            if (pm == null || subCard == null) return null;
+            var backBtn = PmBackToMainMenuBtnField?.GetValue(pm) as Button;
+            if (backBtn != null && backBtn.transform.IsChildOf(subCard.transform))
+            {
+                return backBtn;
+            }
+            var buttons = subCard.GetComponentsInChildren<Button>(false);
+            foreach (var btn in buttons)
+            {
+                if (btn == null) continue;
+                int count = btn.onClick.GetPersistentEventCount();
+                for (int i = 0; i < count; i++)
+                {
+                    string m = btn.onClick.GetPersistentMethodName(i);
+                    if (!string.IsNullOrEmpty(m) && (m.Contains("Abandon") || m.Contains("BackToMainMenu")) && !m.Contains("Cancel"))
+                    {
+                        return btn;
+                    }
+                }
+            }
+            return buttons.Length > 0 ? buttons[0] : null;
+        }
+
+        private static Button FindPauseSubCardCancelButton(SettingCardWhichCanCenter subCard)
+        {
+            if (subCard == null) return null;
+            var buttons = subCard.GetComponentsInChildren<Button>(false);
+            foreach (var btn in buttons)
+            {
+                if (btn == null) continue;
+                int count = btn.onClick.GetPersistentEventCount();
+                for (int i = 0; i < count; i++)
+                {
+                    string m = btn.onClick.GetPersistentMethodName(i);
+                    if (!string.IsNullOrEmpty(m) && m.Contains("Cancel"))
+                    {
+                        return btn;
+                    }
+                }
+            }
+            return null;
         }
 
         private static SettingCardWhichCanCenter GetActivePauseSubCard(PauseMenu pm)
@@ -294,37 +365,81 @@ namespace DiceomancerGamepad.Navigation
         }
 
         // ==================== SHOW CARDS (DECK VIEWER) ====================
+        private bool _closeDeckPending;
+        private readonly List<CardBase> _deckCards = new();
+        private CardBase _deckFocus;
+
+        public bool DeckClosePending => _closeDeckPending;
+        public void ResetDeckClose()
+        {
+            _closeDeckPending = false;
+            _deckFocus = null;
+            _deckCards.Clear();
+        }
+
         public void UpdateShowCards(XboxInputState input, float dt)
         {
             var um = UIManager.Instance;
             var cm = CardManager.Instance;
-            if (um == null || cm == null) return;
+            if (um == null) return;
 
-            if (input.BDown || input.RBTap)
+            // TryToSendChangeUiCommand drops requests while the opening command is busy.
+            _closeDeckPending |= input.BDown || input.RBTap || input.ViewTap;
+            if (_closeDeckPending)
             {
-                um.StopShowingDecks();
+                var handler = PlayerCommandHandler.Instance;
+                if (handler != null && !handler.GetIsCommandBusy())
+                {
+                    _closeDeckPending = false;
+                    um.StopShowingDecks();
+                }
                 return;
             }
+            if (cm == null) return;
 
-            if (um.HasScrollBar())
+            _deckCards.Clear();
+            if (cm.CardsInDisplaying != null)
+                foreach (var entry in cm.CardsInDisplaying)
+                    if (entry.Item1 != null && entry.Item1.gameObject.activeInHierarchy) _deckCards.Add(entry.Item1);
+
+            bool scroll = um.HasScrollBar();
+            if (scroll && (input.LTHeld || input.RTHeld))
             {
-                float scroll = 0f;
-                if (Mathf.Abs(input.LeftStick.y) > 0.25f) scroll = -input.LeftStick.y * dt * 2.8f;
-                else if (Mathf.Abs(input.RightStick.y) > 0.25f) scroll = -input.RightStick.y * dt * 2.8f;
-                else if (input.NavPulse.y != 0) scroll = -input.NavPulse.y * 0.45f;
-
-                if (Mathf.Abs(scroll) > 0.001f)
-                {
-                    ReflectionHelpers.CardManagerScrollCards(cm, scroll);
-                }
+                ReflectionHelpers.CardManagerScrollCards(cm, (input.RTHeld ? dt : -dt) * 4f);
+                _deckFocus = null;
             }
-
-            PromptHUD.Instance?.HideFocusFrame();
-            PromptHUD.Instance?.SetPrompts(
-                new PromptEntry(XboxIcon.LS, "滚动浏览"),
-                new PromptEntry(XboxIcon.RS, "悬停看卡"),
-                new PromptEntry(XboxIcon.B, "关闭")
-            );
+            else if (_deckCards.Count > 0)
+            {
+                if (_deckFocus == null || !_deckCards.Contains(_deckFocus))
+                    _deckFocus = SpatialNavigator.FindClosestToCenter(_deckCards, c => SpatialNavigator.WorldToScreen(c.transform.position));
+                if (input.NavPulse != Vector2Int.zero)
+                    _deckFocus = SpatialNavigator.FindNext(_deckCards, _deckFocus, input.NavPulse,
+                        c => SpatialNavigator.WorldToScreen(c.transform.position)) ?? _deckFocus;
+                var pos = _deckFocus.transform.position;
+                float y = SpatialNavigator.WorldToScreen(pos).y / Screen.height;
+                if (scroll && (y < 0.18f || y > 0.82f))
+                    ReflectionHelpers.CardManagerScrollCards(cm, Mathf.Clamp(0.5f - y, -1f, 1f) * dt * 8f);
+                PromptHUD.Instance?.ShowFocusAtWorldBounds(_deckFocus.GetTooltipOwnerBounds(), pos, new Vector2(195, 270), null);
+                GamepadTooltipHelper.Focus(_deckFocus.GetTooltipTrigger());
+            }
+            else
+            {
+                _deckFocus = null;
+                if (scroll && input.NavPulse.y != 0)
+                    ReflectionHelpers.CardManagerScrollCards(cm, -input.NavPulse.y * 0.45f);
+            }
+            if (_deckFocus == null)
+            {
+                GamepadTooltipHelper.Clear();
+                PromptHUD.Instance?.HideFocusFrame();
+            }
+            PromptHUD.Instance?.BeginInlineBadges();
+            var backBtn = ReflectionHelpers.GetUIManagerBackButton(um);
+            if (backBtn != null && backBtn.activeInHierarchy)
+            {
+                PromptHUD.Instance?.PlaceInlineBadgeOnTransform(backBtn.transform, XboxIcon.B, BadgeAnchor.BottomLeft, 0f);
+            }
+            PromptHUD.Instance?.EndInlineBadges();
         }
 
         // ==================== LOOT ====================
@@ -334,6 +449,7 @@ namespace DiceomancerGamepad.Navigation
             if (lm == null) return;
 
             var hud = PromptHUD.Instance;
+            hud?.HideModeHintBanner();
             hud?.BeginInlineBadges();
 
             if (PlayerCommandHandler.Instance != null && PlayerCommandHandler.Instance.GetIsCommandBusy())
@@ -343,18 +459,18 @@ namespace DiceomancerGamepad.Navigation
                 return;
             }
 
-            // Place crisp inline badges directly on the vanilla Skip (不拿走人) and Back (返回) buttons!
+            // Place crisp inline badges tightly on BottomRight corner of Skip (不拿走人 -> Y) and Back (返回 -> B)!
             GameObject skipBtn = ReflectionHelpers.GetLootSkipButton(lm);
-            if (skipBtn != null && skipBtn.activeInHierarchy)
+            bool skipActive = skipBtn != null && skipBtn.activeInHierarchy;
+            if (skipActive)
             {
-                hud?.PlaceInlineBadgeScreen(GetTransformScreenPos(skipBtn.transform), XboxIcon.X, new Vector2(0f, 38f));
+                hud?.PlaceInlineBadgeOnTransform(skipBtn.transform, XboxIcon.Y, BadgeAnchor.BottomLeft, 0f);
             }
             GameObject backBtn = ReflectionHelpers.GetLootBackButton(lm);
             if (backBtn != null && backBtn.activeInHierarchy)
             {
-                hud?.PlaceInlineBadgeScreen(GetTransformScreenPos(backBtn.transform), XboxIcon.B, new Vector2(0f, 38f));
+                hud?.PlaceInlineBadgeOnTransform(backBtn.transform, XboxIcon.B, BadgeAnchor.BottomLeft, 0f);
             }
-            hud?.EndInlineBadges();
 
             var lootCards = ReflectionHelpers.GetLootCards(lm);
             var lootRelics = ReflectionHelpers.GetLootRelics(lm);
@@ -373,14 +489,9 @@ namespace DiceomancerGamepad.Navigation
                     _lootIdx = Mathf.Clamp(_lootIdx, 0, cards.Count - 1);
 
                     CardBase card = cards[_lootIdx];
-                    hud?.ShowFocusAtWorldPoint(card.transform.position, new Vector2(205f, 285f), XboxIcon.A);
+                    hud?.EndInlineBadges();
+                    hud?.ShowFocusAtWorldBounds(card.GetTooltipOwnerBounds(), card.transform.position, new Vector2(205f, 285f), XboxIcon.A);
                     GamepadTooltipHelper.Focus(card.GetTooltipTrigger());
-
-                    hud?.ShowModeHintBanner(
-                        new PromptEntry(XboxIcon.DPadLR, "选卡牌"),
-                        new PromptEntry(XboxIcon.A, "加入牌库"),
-                        new PromptEntry(XboxIcon.B, "返回列表")
-                    );
 
                     if (input.ADown)
                     {
@@ -392,11 +503,21 @@ namespace DiceomancerGamepad.Navigation
                     }
                 }
 
+                else
+                {
+                    hud?.EndInlineBadges();
+                }
+
                 if (input.BDown)
                 {
                     GamepadTooltipHelper.ClearOnPageTransition();
                     lm.BackFromOptionButtonClicked();
                     _lootIdx = 0;
+                }
+                else if (skipActive && input.YDown)
+                {
+                    GamepadTooltipHelper.ClearOnPageTransition();
+                    lm.SkipLoot();
                 }
                 return;
             }
@@ -415,14 +536,9 @@ namespace DiceomancerGamepad.Navigation
                     _lootIdx = Mathf.Clamp(_lootIdx, 0, relics.Count - 1);
 
                     LootRelicOption opt = relics[_lootIdx];
-                    hud?.ShowFocusAtWorldPoint(opt.transform.position, new Vector2(240f, 240f), XboxIcon.A);
+                    hud?.EndInlineBadges();
+                    hud?.ShowFocusAtWorldBounds(opt.relicHolder.GetTooltipOwnerBounds(), opt.transform.position, new Vector2(120f, 120f), XboxIcon.A);
                     GamepadTooltipHelper.Focus(opt.relicHolder.GetTooltipTrigger());
-
-                    hud?.ShowModeHintBanner(
-                        new PromptEntry(XboxIcon.DPadLR, "选遗物"),
-                        new PromptEntry(XboxIcon.A, "拾取遗物"),
-                        new PromptEntry(XboxIcon.B, "返回列表")
-                    );
 
                     if (input.ADown)
                     {
@@ -434,11 +550,21 @@ namespace DiceomancerGamepad.Navigation
                     }
                 }
 
+                else
+                {
+                    hud?.EndInlineBadges();
+                }
+
                 if (input.BDown)
                 {
                     GamepadTooltipHelper.ClearOnPageTransition();
                     lm.BackFromOptionButtonClicked();
                     _lootIdx = 0;
+                }
+                else if (skipActive && input.YDown)
+                {
+                    GamepadTooltipHelper.ClearOnPageTransition();
+                    lm.SkipLoot();
                 }
                 return;
             }
@@ -460,13 +586,19 @@ namespace DiceomancerGamepad.Navigation
                 _lootIdx = Mathf.Clamp(_lootIdx, 0, options.Count - 1);
 
                 LootOption current = options[_lootIdx];
-                ShowFocusOnTransform(current.transform, new Vector2(360f, 92f), XboxIcon.A);
-
-                hud?.ShowModeHintBanner(
-                    new PromptEntry(XboxIcon.DPadUD, "切换战利品"),
-                    new PromptEntry(XboxIcon.A, "领取/展开"),
-                    new PromptEntry(XboxIcon.X, "不拿走人")
-                );
+                // Use vanilla Button highlight + BottomRight [A] badge (no yellow focus box!)
+                hud?.HideFocusFrame();
+                if (EventSystem.current != null)
+                {
+                    var btn = current.GetComponentInChildren<Button>();
+                    GameObject targetObj = btn != null ? btn.gameObject : current.gameObject;
+                    if (EventSystem.current.currentSelectedGameObject != targetObj)
+                    {
+                        EventSystem.current.SetSelectedGameObject(targetObj);
+                    }
+                }
+                hud?.PlaceInlineBadgeOnTransform(current.transform, XboxIcon.A, BadgeAnchor.BottomLeft, 0f);
+                hud?.EndInlineBadges();
 
                 if (input.ADown)
                 {
@@ -480,12 +612,11 @@ namespace DiceomancerGamepad.Navigation
             else
             {
                 hud?.HideFocusFrame();
-                hud?.ShowModeHintBanner(
-                    new PromptEntry(XboxIcon.X, "继续出发")
-                );
+                hud?.EndInlineBadges();
             }
 
-            if (input.XDown)
+            // Y = Confirm proceed / Skip remaining loot (不拿走人 / 继续出发)
+            if (input.YDown)
             {
                 GamepadTooltipHelper.ClearOnPageTransition();
                 lm.SkipLoot();
@@ -498,9 +629,26 @@ namespace DiceomancerGamepad.Navigation
             var sm = StoreManager.Instance;
             if (sm == null) return;
 
+            var refreshBtn = ReflectionHelpers.GetStoreRefreshButton(sm);
+            bool canRefresh = refreshBtn != null && refreshBtn.gameObject.activeInHierarchy;
+
+            // Place inline badges tightly on BottomRight corner of Refresh Store ([X]) and Leave Store ([B]) buttons
+            var hud = PromptHUD.Instance;
+            hud?.BeginInlineBadges();
+            if (canRefresh)
+            {
+                hud?.PlaceInlineBadgeOnTransform(refreshBtn.transform, XboxIcon.X, BadgeAnchor.BottomLeft, 0f);
+            }
+            Button leaveBtn = FindStoreLeaveButton();
+            if (leaveBtn != null && leaveBtn.gameObject.activeInHierarchy)
+            {
+                hud?.PlaceInlineBadgeOnTransform(leaveBtn.transform, XboxIcon.B, BadgeAnchor.BottomLeft, 0f);
+            }
+            hud?.EndInlineBadges();
+
             if (PlayerCommandHandler.Instance != null && PlayerCommandHandler.Instance.GetIsCommandBusy())
             {
-                PromptHUD.Instance?.HideFocusFrame();
+                hud?.HideFocusFrame();
                 return;
             }
 
@@ -515,11 +663,7 @@ namespace DiceomancerGamepad.Navigation
             if (entries.Count == 0)
             {
                 GamepadTooltipHelper.Clear();
-                PromptHUD.Instance?.HideFocusFrame();
-                PromptHUD.Instance?.SetPrompts(
-                    new PromptEntry(XboxIcon.B, "离开商店"),
-                    new PromptEntry(XboxIcon.Y, "唯一骰子")
-                );
+                hud?.HideFocusFrame();
                 return;
             }
 
@@ -544,7 +688,7 @@ namespace DiceomancerGamepad.Navigation
 
             if (_focusedStoreItem != null)
             {
-                PromptHUD.Instance?.ShowFocusAtWorldPoint(_focusedStoreItem.WorldPos, _focusedStoreItem.FrameSize, XboxIcon.A);
+                hud?.ShowFocusAtWorldPoint(_focusedStoreItem.WorldPos, _focusedStoreItem.FrameSize, XboxIcon.A);
                 if (_focusedStoreItem.OnHover != null)
                     _focusedStoreItem.OnHover.Invoke();
                 else
@@ -557,23 +701,37 @@ namespace DiceomancerGamepad.Navigation
                 }
             }
 
-            var refreshBtn = ReflectionHelpers.GetStoreRefreshButton(sm);
-            bool canRefresh = refreshBtn != null && refreshBtn.gameObject.activeInHierarchy;
             if (canRefresh && input.XDown)
             {
                 refreshBtn.OnButtonClick();
                 return;
             }
+        }
 
-            var prompts = new List<PromptEntry>
+        private Button FindStoreLeaveButton()
+        {
+            var gm = GameManager.Instance;
+            if (gm == null || gm.storeScene == null) return null;
+            if (_cachedStoreScene == gm.storeScene && _cachedStoreLeaveBtn != null) return _cachedStoreLeaveBtn;
+
+            _cachedStoreScene = gm.storeScene;
+            _cachedStoreLeaveBtn = null;
+            var buttons = gm.storeScene.GetComponentsInChildren<Button>(true);
+            foreach (var btn in buttons)
             {
-                new PromptEntry(XboxIcon.DPad, "挑选商品"),
-                new PromptEntry(XboxIcon.A, "购买"),
-                new PromptEntry(XboxIcon.Y, "骰子改价格")
-            };
-            if (canRefresh) prompts.Add(new PromptEntry(XboxIcon.X, "刷新商店"));
-            prompts.Add(new PromptEntry(XboxIcon.B, "离开商店"));
-            PromptHUD.Instance?.SetPrompts(prompts.ToArray());
+                if (btn == null) continue;
+                int count = btn.onClick.GetPersistentEventCount();
+                for (int i = 0; i < count; i++)
+                {
+                    string m = btn.onClick.GetPersistentMethodName(i);
+                    if (!string.IsNullOrEmpty(m) && m.Contains("LeaveStore"))
+                    {
+                        _cachedStoreLeaveBtn = btn;
+                        return btn;
+                    }
+                }
+            }
+            return null;
         }
 
         private List<StoreEntry> BuildStoreEntries(StoreManager sm)
@@ -663,16 +821,23 @@ namespace DiceomancerGamepad.Navigation
             _restIdx = Mathf.Clamp(_restIdx, 0, options.Count - 1);
 
             RestOptionBase current = options[_restIdx];
-            ShowFocusOnTransform(current.transform, new Vector2(260f, 320f), XboxIcon.A);
-
-            PromptHUD.Instance?.SetPrompts(
-                new PromptEntry(XboxIcon.DPadLR, "选择休整"),
-                new PromptEntry(XboxIcon.A, "确认"),
-                new PromptEntry(XboxIcon.Y, "骰子改数值")
-            );
-
-            if (input.ADown)
+            if (_lastHoveredRest != current)
             {
+                ClearRestHover();
+                var pedEnter = new PointerEventData(EventSystem.current);
+                current.OnPointerEnter(pedEnter);
+                _lastHoveredRest = current;
+            }
+            // Use native RestOption hover visual + BottomRight [A] badge (no yellow focus box!)
+            var hud = PromptHUD.Instance;
+            hud?.HideFocusFrame();
+            hud?.BeginInlineBadges();
+            hud?.PlaceInlineBadgeOnTransform(current.transform, XboxIcon.A, BadgeAnchor.BottomLeft, 0f);
+            hud?.EndInlineBadges();
+
+            if (input.ADown || input.YDown)
+            {
+                ClearRestHover();
                 var ped = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left };
                 current.OnPointerClick(ped);
             }
@@ -716,16 +881,19 @@ namespace DiceomancerGamepad.Navigation
             _storyIdx = Mathf.Clamp(_storyIdx, 0, choices.Count - 1);
 
             StoryChoiceButton current = choices[_storyIdx];
-            ShowFocusOnTransform(current.transform, new Vector2(560f, 78f), XboxIcon.A);
+            // Use native StoryChoice Button highlight + BottomRight [A] badge (no yellow focus box!)
+            var hud = PromptHUD.Instance;
+            hud?.HideFocusFrame();
+            if (EventSystem.current != null && current.button != null && EventSystem.current.currentSelectedGameObject != current.button.gameObject)
+            {
+                EventSystem.current.SetSelectedGameObject(current.button.gameObject);
+            }
+            hud?.BeginInlineBadges();
+            hud?.PlaceInlineBadgeOnTransform(current.transform, XboxIcon.A, BadgeAnchor.BottomLeft, 0f);
+            hud?.EndInlineBadges();
             GamepadTooltipHelper.Focus(current.GetTooltipTrigger());
 
-            PromptHUD.Instance?.SetPrompts(
-                new PromptEntry(XboxIcon.DPadUD, "切换选项"),
-                new PromptEntry(XboxIcon.A, "选择"),
-                new PromptEntry(XboxIcon.Y, "骰子改数值")
-            );
-
-            if (input.ADown)
+            if (input.ADown || input.YDown)
             {
                 GamepadTooltipHelper.ClearAllUnlocked();
                 current.button.onClick.Invoke();
@@ -734,7 +902,7 @@ namespace DiceomancerGamepad.Navigation
         }
 
         // ==================== GENERIC UGUI SELECTABLES (Pause / GameOver / Popups) ====================
-        public void UpdateGenericUGUI(XboxInputState input, Transform root, string contextLabel, Action onCancel = null)
+        public void UpdateGenericUGUI(XboxInputState input, Transform root, string contextLabel, Action onCancel = null, bool allowYConfirmFocused = false)
         {
             if (onCancel != null && input.BDown)
             {
@@ -857,7 +1025,7 @@ namespace DiceomancerGamepad.Navigation
             if (_focusedSelectable != null)
             {
                 ShowFocusOnTransform(_focusedSelectable.transform, new Vector2(180f, 56f), XboxIcon.A);
-                if (input.ADown)
+                if (input.ADown || (allowYConfirmFocused && input.YDown))
                 {
                     if (_focusedSelectable is Slider)
                     {

@@ -1,5 +1,9 @@
 using System.Collections.Generic;
 using Card;
+using HarmonyLib;
+using SmallGames;
+using UI.Buttons;
+using UnityEngine.UI;
 using Combat;
 using DiceomancerGamepad.Core;
 using DiceomancerGamepad.UI;
@@ -15,7 +19,20 @@ namespace DiceomancerGamepad.Navigation
     /// </summary>
     public class PickCardNavigator
     {
+        private static readonly System.Reflection.FieldInfo WorkshopConfirm = AccessTools.Field(typeof(SmallGamePickCard), "pickConfirmButton");
+        private static readonly System.Reflection.FieldInfo WorkshopCancel = AccessTools.Field(typeof(SmallGamePickCard), "cancelButton");
+        private static readonly System.Reflection.FieldInfo WorkshopCards = AccessTools.Field(typeof(SmallGamePickCard), "cardsScrollbar");
+        private static readonly System.Reflection.FieldInfo WorkshopBar = AccessTools.Field(typeof(SmallGamePickCardScrollBar), "scrollbar");
+        private static readonly System.Reflection.FieldInfo Compare = AccessTools.Field(typeof(SmallGameUpgradeCard), "compareCardButton");
+        private CompareCardButton _comparing;
         private CardBase _focusedCard;
+
+        public void StopCompare()
+        {
+            if (_comparing != null && _comparing.isActiveAndEnabled)
+                _comparing.SendMessage("OnMouseUpAsButton");
+            _comparing = null;
+        }
         private bool _wasActive;
 
         public void Reset()
@@ -24,6 +41,7 @@ namespace DiceomancerGamepad.Navigation
             {
                 GamepadTooltipHelper.Clear();
             }
+            StopCompare();
             _focusedCard = null;
             _wasActive = false;
         }
@@ -45,12 +63,53 @@ namespace DiceomancerGamepad.Navigation
 
             bool inBattle = WorldManager.Instance != null && WorldManager.Instance.GetCampaignState() == CampaignState.InsideBattle;
             bool viewingBattlefield = ReflectionHelpers.IsPickCardViewingBattlefield(pcm);
+            var workshop = PanelNavigator.ActiveGame as SmallGamePickCard;
+            var confirm = workshop != null ? WorkshopConfirm?.GetValue(workshop) as Button : pcm.submitCardsButton;
+            var cancel = workshop != null ? WorkshopCancel?.GetValue(workshop) as Button : null;
+            var cards = workshop != null ? WorkshopCards?.GetValue(workshop) as SmallGamePickCardScrollBar : null;
+            var bar = cards != null ? WorkshopBar?.GetValue(cards) as Scrollbar : null;
+            var compare = workshop is SmallGameUpgradeCard ? Compare?.GetValue(workshop) as CompareCardButton : null;
+            bool canSubmit = confirm != null && confirm.isActiveAndEnabled && confirm.IsInteractable();
+            GameObject viewBtn = ReflectionHelpers.GetPickCardViewBattlefieldButton(pcm);
 
-            // Y toggles viewing battlefield when in battle
-            if (inBattle && input.YDown)
+            // Place crisp inline badges tightly hugging BottomLeft corner of the actual vanilla buttons!
+            var hud = PromptHUD.Instance;
+            hud?.HideModeHintBanner();
+            hud?.HideCardTopPrompts();
+            hud?.BeginInlineBadges();
+            if (!viewingBattlefield && canSubmit)
+            {
+                hud?.PlaceInlineBadgeOnTransform(confirm.transform, XboxIcon.Y, BadgeAnchor.BottomLeft, 0f);
+            }
+            if (inBattle && viewBtn != null && viewBtn.activeInHierarchy)
+            {
+                hud?.PlaceInlineBadgeOnTransform(viewBtn.transform, XboxIcon.X, BadgeAnchor.BottomLeft, 0f);
+            }
+            if (cancel != null && cancel.isActiveAndEnabled && cancel.IsInteractable())
+                hud?.PlaceInlineBadgeOnTransform(cancel.transform, XboxIcon.B, BadgeAnchor.BottomLeft, 0f);
+            bool canCompare = compare != null && compare.isActiveAndEnabled && compare.GetComponent<Collider2D>()?.enabled == true;
+            if (canCompare)
+                hud?.PlaceInlineBadgeOnTransform(compare.transform, XboxIcon.X, BadgeAnchor.BottomLeft, 0f);
+            hud?.EndInlineBadges();
+
+            if (_comparing != null && (!input.XHeld || !canCompare || input.BDown)) StopCompare();
+            if (workshop != null && input.BDown)
+            {
+                GamepadTooltipHelper.Clear();
+                PanelNavigator.Click(cancel);
+                return;
+            }
+            if (canCompare && input.XDown)
+            {
+                _comparing = compare;
+                compare.SendMessage("OnMouseDown");
+            }
+            if (_comparing != null) return;
+
+            // X toggles viewing battlefield when in battle (Y is reserved for Confirm!)
+            if (inBattle && input.XDown)
             {
                 GamepadTooltipHelper.ClearAllUnlocked();
-                PromptHUD.Instance?.HideCardTopPrompts();
                 pcm.ToggleViewBattlefield();
                 AudioManager.Instance?.PlaySFXOnce("UIButtonClick");
                 return;
@@ -59,22 +118,19 @@ namespace DiceomancerGamepad.Navigation
             if (viewingBattlefield)
             {
                 GamepadTooltipHelper.Clear();
-                PromptHUD.Instance?.HideFocusFrame();
-                PromptHUD.Instance?.HideCardTopPrompts();
-                PromptHUD.Instance?.ShowModeHintBanner(
-                    new PromptEntry(XboxIcon.Y, "返回选牌"),
-                    new PromptEntry(XboxIcon.B, "返回选牌")
-                );
+                hud?.HideFocusFrame();
                 if (input.BDown)
                 {
                     pcm.ToggleViewBattlefield();
+                    AudioManager.Instance?.PlaySFXOnce("UIButtonClick");
                 }
                 return;
             }
-            PromptHUD.Instance?.HideModeHintBanner();
 
             // Scroll deck list smoothly with Right Stick Y or LT/RT
-            if (CardManager.Instance != null && UIManager.Instance != null && UIManager.Instance.HasScrollBar())
+            if (bar != null && (input.LTHeld || input.RTHeld))
+                bar.value = Mathf.Clamp01(bar.value + (input.RTHeld ? dt : -dt) * 0.65f);
+            else if (CardManager.Instance != null && UIManager.Instance != null && UIManager.Instance.HasScrollBar())
             {
                 float scrollDelta = 0f;
                 if (Mathf.Abs(input.RightStick.y) > 0.25f) scrollDelta = -input.RightStick.y * dt * 2.5f;
@@ -86,8 +142,6 @@ namespace DiceomancerGamepad.Navigation
                     ReflectionHelpers.CardManagerScrollCards(CardManager.Instance, scrollDelta);
                 }
             }
-
-            bool canSubmit = pcm.submitCardsButton != null && pcm.submitCardsButton.gameObject.activeInHierarchy && pcm.submitCardsButton.interactable;
 
             List<CardBase> pool = ReflectionHelpers.GetPickCardPool(pcm);
             var activeCards = new List<CardBase>();
@@ -121,7 +175,16 @@ namespace DiceomancerGamepad.Navigation
                 {
                     Vector2 sp = SpatialNavigator.WorldToScreen(_focusedCard.transform.position);
                     // Auto-scroll if focused card is near top/bottom edge
-                    if (CardManager.Instance != null && UIManager.Instance != null && UIManager.Instance.HasScrollBar())
+                    if (bar != null)
+                    {
+                        if (!input.LTHeld && !input.RTHeld)
+                        {
+                            float y = sp.y / Screen.height;
+                            if (y < 0.18f || y > 0.82f)
+                                bar.value = Mathf.Clamp01(bar.value + Mathf.Clamp(0.5f - y, -1f, 1f) * dt);
+                        }
+                    }
+                    else if (CardManager.Instance != null && UIManager.Instance != null && UIManager.Instance.HasScrollBar())
                     {
                         if (sp.y < Screen.height * 0.18f)
                             ReflectionHelpers.CardManagerScrollCards(CardManager.Instance, 0.35f);
@@ -129,18 +192,8 @@ namespace DiceomancerGamepad.Navigation
                             ReflectionHelpers.CardManagerScrollCards(CardManager.Instance, -0.35f);
                     }
 
-                    Bounds b = _focusedCard.GetTooltipOwnerBounds();
-                    Vector3 topWorld = b.size.sqrMagnitude > 0.001f
-                        ? new Vector3(b.center.x, b.max.y, b.center.z)
-                        : _focusedCard.transform.position + new Vector3(0f, 2.0f, 0f);
-
-                    PromptHUD.Instance?.ShowFocusAtWorldPoint(_focusedCard.transform.position, new Vector2(180f, 250f), XboxIcon.A);
+                    hud?.ShowFocusAtWorldBounds(_focusedCard.GetTooltipOwnerBounds(), _focusedCard.transform.position, new Vector2(195f, 270f), XboxIcon.A);
                     GamepadTooltipHelper.Focus(_focusedCard.GetTooltipTrigger());
-
-                    var cardPrompts = new List<PromptEntry> { new PromptEntry(XboxIcon.A, "勾选/取消") };
-                    if (canSubmit) cardPrompts.Add(new PromptEntry(XboxIcon.X, "确认"));
-                    if (inBattle) cardPrompts.Add(new PromptEntry(XboxIcon.Y, "看战场"));
-                    PromptHUD.Instance?.ShowCardTopPrompts(topWorld, 14f, cardPrompts.ToArray());
                 }
 
                 if (input.ADown && _focusedCard != null)
@@ -151,15 +204,16 @@ namespace DiceomancerGamepad.Navigation
             else
             {
                 GamepadTooltipHelper.Clear();
-                PromptHUD.Instance?.HideFocusFrame();
-                PromptHUD.Instance?.HideCardTopPrompts();
+                hud?.HideFocusFrame();
             }
 
-            if (canSubmit && (input.XDown || input.MenuDown))
+            // Y (fixed global Confirm button) or Menu submits selected cards
+            if (canSubmit && (input.YDown || input.MenuDown))
             {
+                if (input.MenuDown) input.ConsumeMenuHold();
                 GamepadTooltipHelper.ClearAllUnlocked();
-                PromptHUD.Instance?.HideCardTopPrompts();
-                pcm.SubmitCards();
+                if (workshop != null) PanelNavigator.Click(confirm);
+                else pcm.SubmitCards();
                 AudioManager.Instance?.PlaySFXOnce("UIButtonClick");
                 return;
             }

@@ -26,6 +26,7 @@ namespace DiceomancerGamepad.UI
         private GameObject _settingsPage;
         private GameObject _keyPreviewPage;
         private bool _showingKeyPreview;
+        private Action _refreshBattlePreview;
         private bool _uiBuilt;
 
         private TextMeshProUGUI _headerTitleTmp;
@@ -138,6 +139,7 @@ namespace DiceomancerGamepad.UI
         private void SetShowingKeyPreview(bool show, bool playSfx = true)
         {
             _showingKeyPreview = show;
+            if (show) _refreshBattlePreview?.Invoke();
             if (_settingsPage != null) _settingsPage.SetActive(!show);
             if (_keyPreviewPage != null) _keyPreviewPage.SetActive(show);
 
@@ -164,7 +166,7 @@ namespace DiceomancerGamepad.UI
         {
             if (!IsOpen) return;
 
-            if (input.YDown)
+            if (input.XDown)
             {
                 ToggleKeyPreview();
                 return;
@@ -176,22 +178,19 @@ namespace DiceomancerGamepad.UI
                 {
                     SetShowingKeyPreview(false);
                 }
-                else if (input.MenuDown)
+                else if (input.YDown || input.MenuDown)
                 {
+                    if (input.MenuDown) input.ConsumeMenuHold();
                     Close();
                 }
 
                 PromptHUD.Instance?.HideFocusFrame();
-                PromptHUD.Instance?.SetPrompts(
-                    new PromptEntry(XboxIcon.B, "返回设置"),
-                    new PromptEntry(XboxIcon.Y, "切换视图"),
-                    new PromptEntry(XboxIcon.Menu, "关闭")
-                );
                 return;
             }
 
-            if (input.BDown || input.MenuDown)
+            if (input.BDown || input.YDown || input.MenuDown)
             {
+                if (input.MenuDown) input.ConsumeMenuHold();
                 Close();
                 return;
             }
@@ -299,6 +298,7 @@ namespace DiceomancerGamepad.UI
             BuildSettingsPage(winGo.transform, tmpFont, unityFont);
 
             // 3. Page B: Visual Xbox Keybinding Preview Page
+            _refreshBattlePreview = null;
             BuildKeyPreviewPage(winGo.transform, tmpFont, unityFont);
 
             // Footer hint
@@ -307,7 +307,7 @@ namespace DiceomancerGamepad.UI
             var hLe = hintGo.AddComponent<LayoutElement>();
             hLe.preferredHeight = 22f;
             hLe.minHeight = 22f;
-            CreateStyledLabel(hintGo, "按住标题栏可拖动窗口 · F10 / 手柄 LB+Menu 开关 · 手柄 Y 切换按键预览", tmpFont, unityFont, 15, VanillaArtFactory.MutedBrown, TextAlignmentOptions.Center, TextAnchor.MiddleCenter);
+            CreateStyledLabel(hintGo, "按住标题栏可拖动窗口 · F10 / 手柄 LB+Menu 开关 · 手柄 X 切换按键预览 · Y 保存关闭", tmpFont, unityFont, 15, VanillaArtFactory.MutedBrown, TextAlignmentOptions.Center, TextAnchor.MiddleCenter);
 
             _keyPreviewPage.SetActive(false);
             _overlayRoot.SetActive(false);
@@ -342,7 +342,7 @@ namespace DiceomancerGamepad.UI
             pbRt.anchorMax = new Vector2(1f, 0.5f);
             pbRt.pivot = new Vector2(1f, 0.5f);
             pbRt.anchoredPosition = new Vector2(-10f, 0f);
-            pbRt.sizeDelta = new Vector2(138f, 44f);
+            pbRt.sizeDelta = new Vector2(146f, 44f);
 
             var pbBg = previewBtnGo.AddComponent<Image>();
             pbBg.sprite = VanillaArtFactory.GetVanillaPillButtonSprite(false);
@@ -368,14 +368,14 @@ namespace DiceomancerGamepad.UI
             pbLayout.childForceExpandWidth = false;
             pbLayout.childForceExpandHeight = false;
 
-            // Hand-drawn Gamepad icon inside the header button
-            var iconGo = new GameObject("GamepadIcon");
+            // Xbox [X] badge inside the header button to indicate X toggles key preview
+            var iconGo = new GameObject("XboxXIcon");
             iconGo.transform.SetParent(previewBtnGo.transform, false);
             var iconLe = iconGo.AddComponent<LayoutElement>();
-            iconLe.preferredWidth = 30f;
-            iconLe.preferredHeight = 30f;
+            iconLe.preferredWidth = 26f;
+            iconLe.preferredHeight = 26f;
             var iconImg = iconGo.AddComponent<Image>();
-            iconImg.sprite = VanillaArtFactory.GetPauseGamepadSprite(false);
+            iconImg.sprite = XboxIconFactory.GetIcon(XboxIcon.X);
             iconImg.preserveAspect = true;
             iconImg.raycastTarget = false;
 
@@ -403,13 +403,17 @@ namespace DiceomancerGamepad.UI
 
             // Sub-Card A: Toggle Options
             Transform togglesPanel = CreatePeachSubPanel(_settingsPage.transform, 338f);
+            togglesPanel.GetComponent<VerticalLayoutGroup>().spacing = 2f;
             AddToggleRow(togglesPanel, tmpFont, unityFont, "启用 Xbox 手柄操作", () => ModConfig.EnableGamepad.Value, vVal => ModConfig.EnableGamepad.Value = vVal);
             AddToggleRow(togglesPanel, tmpFont, unityFont, "显示 Xbox 按键图标提示", () => ModConfig.ShowButtonPrompts.Value, vVal => ModConfig.ShowButtonPrompts.Value = vVal);
             AddToggleRow(togglesPanel, tmpFont, unityFont, "锁定背景防画面飘移（关闭视差晃动）", () => ModConfig.DisableBackgroundParallax.Value, vVal => ModConfig.DisableBackgroundParallax.Value = vVal);
             AddToggleRow(togglesPanel, tmpFont, unityFont, "窗口切后台自动静音", () => ModConfig.EnableBackgroundMute.Value, vVal => ModConfig.EnableBackgroundMute.Value = vVal);
             AddToggleRow(togglesPanel, tmpFont, unityFont, "启用快捷 SL（F9 重战 / F8 重选点）", () => ModConfig.EnableQuickSL.Value, vVal => ModConfig.EnableQuickSL.Value = vVal);
             AddToggleRow(togglesPanel, tmpFont, unityFont, "高难度 SL 跳过官方诅咒卡", () => ModConfig.BypassSaveLoadCurse.Value, vVal => ModConfig.BypassSaveLoadCurse.Value = vVal);
-            AddToggleRow(togglesPanel, tmpFont, unityFont, "结束回合 (RT) 长按防误触", () => ModConfig.RequireHoldToEndTurn.Value, vVal => ModConfig.RequireHoldToEndTurn.Value = vVal);
+            AddBindingRow(togglesPanel, tmpFont, unityFont, "转法力按键", true);
+            AddToggleRow(togglesPanel, tmpFont, unityFont, "转法力需长按 0.35 秒", () => ModConfig.RequireHoldToConvertMana.Value, vVal => ModConfig.RequireHoldToConvertMana.Value = vVal);
+            AddBindingRow(togglesPanel, tmpFont, unityFont, "结束回合按键", false);
+            AddToggleRow(togglesPanel, tmpFont, unityFont, "结束回合需长按 0.5 秒", () => ModConfig.RequireHoldToEndTurn.Value, vVal => ModConfig.RequireHoldToEndTurn.Value = vVal);
 
             // Sub-Card B: Draggable Sliders
             Transform slidersPanel = CreatePeachSubPanel(_settingsPage.transform, 178f);
@@ -441,7 +445,7 @@ namespace DiceomancerGamepad.UI
                 QuickSLModule.Instance?.TryQuickSL(QuickSLMode.ReturnToMap);
             });
             AddPillButton(btnRow.transform, tmpFont, unityFont, "恢复默认", ResetDefaults);
-            AddPillButton(btnRow.transform, tmpFont, unityFont, "保存关闭", Close);
+            AddPillButton(btnRow.transform, tmpFont, unityFont, "保存关闭", Close, XboxIcon.Y);
         }
 
         private void BuildKeyPreviewPage(Transform parent, TMP_FontAsset tmpFont, Font unityFont)
@@ -463,8 +467,8 @@ namespace DiceomancerGamepad.UI
             {
                 (XboxIcon.DPad, "LB + 方向键/左摇杆：选左上宝物(A使用)"),
                 (XboxIcon.Y, "LB + Y：直开「至尊骰」改数字"),
-                (XboxIcon.X, "LB + X：抽牌堆 / 全牌库"),
-                (XboxIcon.B, "LB + B：查看弃牌堆"),
+                (XboxIcon.View, "LB + View：打开 / 关闭大地图"),
+                (XboxIcon.X, "LB + X：查看完整牌库"),
                 (XboxIcon.A, "LB + A：打开图鉴 / 使用选中宝物"),
                 (XboxIcon.RB, "LB + 长按 RB：极速重开本场 SL"),
                 (XboxIcon.LT, "LB + 长按 LT：SL 并返回地图"),
@@ -474,27 +478,27 @@ namespace DiceomancerGamepad.UI
             // Group 2: Battle Controls
             BuildBindingSection(_keyPreviewPage.transform, tmpFont, unityFont, "战斗核心操作", 166f, new[]
             {
-                (XboxIcon.DPadLR, "左右切换手牌"),
-                (XboxIcon.A, "打出卡牌 / 确认指向目标"),
-                (XboxIcon.X, "当前手牌一键转为法力"),
-                (XboxIcon.Y, "切换主动遗物栏（选可用遗物）"),
-                (XboxIcon.RT, "结束回合（可选长按蓄力环）"),
-                (XboxIcon.RB, "切换主动遗物栏 / 改数拉手牌"),
-                (XboxIcon.B, "取消瞄准 / 关闭弹窗"),
-                (XboxIcon.LS, "按下锁定 / 解锁详情悬浮窗")
+                (XboxIcon.DPad, "左右切牌 / 长按上看 Buff（左右切，B 或下返回）"),
+                (XboxIcon.A, "打出卡牌 / 激活遗物 / 点选"),
+                (XboxIcon.X, "转法力"),
+                (XboxIcon.LT, "循环切区：手牌 → 主动宝物 → 查敌人/遗物"),
+                (XboxIcon.RT, "结束回合"),
+                (XboxIcon.View, "短按看抽牌堆 / 长按看完整牌库"),
+                (XboxIcon.RB, "短按看弃牌堆（改数时拉手牌）"),
+                (XboxIcon.Y, "全局确认（瞄准/选牌提交/战利品继续）")
             });
 
             // Group 3: Dice Alter, Map, Store & Virtual Cursor
-            BuildBindingSection(_keyPreviewPage.transform, tmpFont, unityFont, "骰子改数 / 地图 / 商店 / 指针", 166f, new[]
+            BuildBindingSection(_keyPreviewPage.transform, tmpFont, unityFont, "菜单 / 地图 / 商店 / 选牌 / 指针", 166f, new[]
             {
-                (XboxIcon.DPad, "二维跳选屏幕数字 / 路线 / 商品"),
-                (XboxIcon.A, "修改数字 / 前往 / 购买 / 过对话"),
-                (XboxIcon.View, "打开 / 关闭大地图"),
-                (XboxIcon.Menu, "打开 / 关闭暂停菜单"),
-                (XboxIcon.LT, "大地图左移 / 虚拟指针右键"),
-                (XboxIcon.RT, "大地图右移 / 虚拟指针左键"),
-                (XboxIcon.X, "地图休整 / 商店刷新 / 选牌提交"),
-                (XboxIcon.RS, "右摇杆呼出虚拟指针（A拖拽）")
+                (XboxIcon.Menu, "短按打开设置 / 长按查看大地图"),
+                (XboxIcon.View, "非战斗短按直接查看完整牌库"),
+                (XboxIcon.DPad, "数字 / 路线 / 商品 / 选牌 / 图鉴"),
+                (XboxIcon.A, "修改数字 / 前往 / 购买 / 勾选卡牌"),
+                (XboxIcon.Y, "确认提交 / 解锁升级 / 战利品继续"),
+                (XboxIcon.X, "改数设置 / 休整 / 刷新 / 查原卡"),
+                (XboxIcon.LS, "按下锁定 / 解锁详情悬浮窗"),
+                (XboxIcon.RS, "右摇杆呼出虚拟指针（瞄准时切敌人）")
             });
 
             // Bottom return button
@@ -511,7 +515,7 @@ namespace DiceomancerGamepad.UI
             backLayout.childControlHeight = true;
             backLayout.childForceExpandWidth = true;
 
-            CreateSimplePillButton(backRow.transform, tmpFont, unityFont, "返回设置 (B / Y)", () => SetShowingKeyPreview(false));
+            CreateSimplePillButton(backRow.transform, tmpFont, unityFont, "返回设置 (B / X)", () => SetShowingKeyPreview(false), XboxIcon.B);
         }
 
         private void BuildBindingSection(Transform parent, TMP_FontAsset tmpFont, Font unityFont, string sectionTitle, float height, (XboxIcon icon, string desc)[] items)
@@ -584,7 +588,21 @@ namespace DiceomancerGamepad.UI
                 var dLe = txtGo.AddComponent<LayoutElement>();
                 dLe.flexibleWidth = 1f;
                 dLe.preferredHeight = 24f;
-                CreateStyledLabel(txtGo, desc, tmpFont, unityFont, 16, VanillaArtFactory.InkDark, TextAlignmentOptions.MidlineLeft, TextAnchor.MiddleLeft);
+                CreateStyledLabel(txtGo, desc, tmpFont, unityFont, 16, VanillaArtFactory.InkDark, TextAlignmentOptions.MidlineLeft, TextAnchor.MiddleLeft, out var tmp, out var txt);
+                if (desc == "转法力" || desc == "结束回合")
+                {
+                    bool mana = desc == "转法力";
+                    _refreshBattlePreview += () =>
+                    {
+                        var key = (XboxIcon)(mana ? ModConfig.ManaButton.Value : ModConfig.EndTurnButton.Value);
+                        bool hold = mana ? ModConfig.RequireHoldToConvertMana.Value : ModConfig.RequireHoldToEndTurn.Value;
+                        iconImg.sprite = XboxIconFactory.GetIcon(key);
+                        iLe.preferredWidth = key == XboxIcon.RT ? 38f : 24f;
+                        string value = (hold ? (mana ? "长按 0.35 秒 " : "长按 0.5 秒 ") : "短按 ") + desc;
+                        if (tmp != null) tmp.text = value;
+                        if (txt != null) txt.text = value;
+                    };
+                }
             }
         }
 
@@ -611,6 +629,43 @@ namespace DiceomancerGamepad.UI
             return go.transform;
         }
 
+        private void AddBindingRow(Transform parent, TMP_FontAsset tmpFont, Font unityFont, string label, bool mana)
+        {
+            int index = _rows.Count;
+            var row = new GameObject("Binding_" + index, typeof(RectTransform));
+            row.transform.SetParent(parent, false);
+            row.AddComponent<LayoutElement>().preferredHeight = 29f;
+            var bg = row.AddComponent<Image>();
+            bg.color = Color.clear;
+            var text = new GameObject("Label", typeof(RectTransform));
+            text.transform.SetParent(row.transform, false);
+            StretchFull(text);
+            CreateStyledLabel(text, label + "（左右切换）", tmpFont, unityFont, 20, VanillaArtFactory.InkDark,
+                TextAlignmentOptions.MidlineLeft, TextAnchor.MiddleLeft);
+            var icon = new GameObject("Key", typeof(RectTransform)).AddComponent<Image>();
+            icon.transform.SetParent(row.transform, false);
+            icon.preserveAspect = true;
+            var rect = icon.rectTransform;
+            rect.anchorMin = rect.anchorMax = new Vector2(1f, 0.5f);
+            rect.sizeDelta = new Vector2(44f, 26f);
+            rect.anchoredPosition = new Vector2(-32f, 0f);
+            void Refresh() => icon.sprite = XboxIconFactory.GetIcon((XboxIcon)(mana ? ModConfig.ManaButton.Value : ModConfig.EndTurnButton.Value));
+            void Change(int dir)
+            {
+                ModConfig.CycleBattleButton(mana, dir);
+                Refresh();
+            }
+            var button = row.AddComponent<Button>();
+            button.transition = Selectable.Transition.None;
+            button.onClick.AddListener(() =>
+            {
+                _selectedIndex = index;
+                Change(1);
+                RefreshSelectionVisual();
+            });
+            _rows.Add(new SettingRow { HighlightBg = bg, RefreshVisual = Refresh, OnGamepadAdjust = Change });
+        }
+
         private void AddToggleRow(Transform parent, TMP_FontAsset tmpFont, Font unityFont, string label, Func<bool> getter, Action<bool> setter)
         {
             int idx = _rows.Count;
@@ -621,7 +676,7 @@ namespace DiceomancerGamepad.UI
             bg.color = Color.clear;
 
             var h = rowGo.AddComponent<HorizontalLayoutGroup>();
-            h.padding = new RectOffset(10, 10, 2, 2);
+            h.padding = new RectOffset(10, 10, 0, 0);
             h.spacing = 12f;
             h.childAlignment = TextAnchor.MiddleCenter;
             h.childControlWidth = true;
@@ -633,14 +688,14 @@ namespace DiceomancerGamepad.UI
             labelGo.transform.SetParent(rowGo.transform, false);
             var labelLe = labelGo.AddComponent<LayoutElement>();
             labelLe.flexibleWidth = 1f;
-            labelLe.preferredHeight = 34f;
+            labelLe.preferredHeight = 28f;
             CreateStyledLabel(labelGo, label, tmpFont, unityFont, 21, VanillaArtFactory.InkDark, TextAlignmentOptions.MidlineLeft, TextAnchor.MiddleLeft);
 
             var checkGo = new GameObject("Checkbox");
             checkGo.transform.SetParent(rowGo.transform, false);
             var checkLe = checkGo.AddComponent<LayoutElement>();
             checkLe.preferredWidth = 34f;
-            checkLe.preferredHeight = 34f;
+            checkLe.preferredHeight = 28f;
             var checkImg = checkGo.AddComponent<Image>();
             checkImg.preserveAspect = true;
 
@@ -800,14 +855,14 @@ namespace DiceomancerGamepad.UI
             });
         }
 
-        private void AddPillButton(Transform parent, TMP_FontAsset tmpFont, Font unityFont, string text, Action onClick)
+        private void AddPillButton(Transform parent, TMP_FontAsset tmpFont, Font unityFont, string text, Action onClick, XboxIcon? icon = null)
         {
             int idx = _rows.Count;
             Image img = CreateSimplePillButton(parent, tmpFont, unityFont, text, () =>
             {
                 _selectedIndex = idx;
                 onClick?.Invoke();
-            });
+            }, icon);
 
             _rows.Add(new SettingRow
             {
@@ -820,7 +875,7 @@ namespace DiceomancerGamepad.UI
             });
         }
 
-        private static Image CreateSimplePillButton(Transform parent, TMP_FontAsset tmpFont, Font unityFont, string text, Action onClick)
+        private static Image CreateSimplePillButton(Transform parent, TMP_FontAsset tmpFont, Font unityFont, string text, Action onClick, XboxIcon? icon = null)
         {
             var go = new GameObject("PillBtn_" + text);
             go.transform.SetParent(parent, false);
@@ -840,10 +895,40 @@ namespace DiceomancerGamepad.UI
             };
             btn.onClick.AddListener(() => onClick?.Invoke());
 
-            var txtGo = new GameObject("Text");
-            txtGo.transform.SetParent(go.transform, false);
-            StretchFull(txtGo);
-            CreateStyledLabel(txtGo, text, tmpFont, unityFont, 19, VanillaArtFactory.InkDark, TextAlignmentOptions.Center, TextAnchor.MiddleCenter);
+            if (icon.HasValue)
+            {
+                var h = go.AddComponent<HorizontalLayoutGroup>();
+                h.padding = new RectOffset(12, 12, 4, 4);
+                h.spacing = 6f;
+                h.childAlignment = TextAnchor.MiddleCenter;
+                h.childControlWidth = true;
+                h.childControlHeight = true;
+                h.childForceExpandWidth = false;
+                h.childForceExpandHeight = false;
+
+                var iconGo = new GameObject("BtnIcon");
+                iconGo.transform.SetParent(go.transform, false);
+                var iLe = iconGo.AddComponent<LayoutElement>();
+                iLe.preferredWidth = 24f;
+                iLe.preferredHeight = 24f;
+                var iImg = iconGo.AddComponent<Image>();
+                iImg.sprite = XboxIconFactory.GetIcon(icon.Value);
+                iImg.preserveAspect = true;
+                iImg.raycastTarget = false;
+
+                var txtGo = new GameObject("Text");
+                txtGo.transform.SetParent(go.transform, false);
+                var tLe = txtGo.AddComponent<LayoutElement>();
+                tLe.preferredHeight = 28f;
+                CreateStyledLabel(txtGo, text, tmpFont, unityFont, 19, VanillaArtFactory.InkDark, TextAlignmentOptions.Center, TextAnchor.MiddleCenter);
+            }
+            else
+            {
+                var txtGo = new GameObject("Text");
+                txtGo.transform.SetParent(go.transform, false);
+                StretchFull(txtGo);
+                CreateStyledLabel(txtGo, text, tmpFont, unityFont, 19, VanillaArtFactory.InkDark, TextAlignmentOptions.Center, TextAnchor.MiddleCenter);
+            }
             return img;
         }
 
@@ -855,6 +940,9 @@ namespace DiceomancerGamepad.UI
             ModConfig.EnableBackgroundMute.Value = true;
             ModConfig.EnableQuickSL.Value = true;
             ModConfig.BypassSaveLoadCurse.Value = false;
+            ModConfig.ManaButton.Value = BattleKey.X;
+            ModConfig.EndTurnButton.Value = BattleKey.RT;
+            ModConfig.RequireHoldToConvertMana.Value = false;
             ModConfig.RequireHoldToEndTurn.Value = false;
             ModConfig.StickDeadzone.Value = 0.32f;
             ModConfig.VirtualCursorSpeed.Value = 1050f;

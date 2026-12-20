@@ -47,8 +47,14 @@ namespace DiceomancerGamepad.Core
         public bool RTUp { get; private set; }
 
         public bool MenuDown { get; private set; }
+        public bool MenuHeld { get; private set; }
+        public bool MenuTap { get; private set; }
+        public float MenuHoldTime { get; private set; }
+
         public bool ViewDown { get; private set; }
         public bool ViewHeld { get; private set; }
+        public bool ViewTap { get; private set; }
+        public float ViewHoldTime { get; private set; }
 
         public bool LSDown { get; private set; }
         public bool RSDown { get; private set; }
@@ -67,9 +73,20 @@ namespace DiceomancerGamepad.Core
         private bool _dirRepeating;
         private float _lbHoldTime;
         private float _rbHoldTime;
+        private float _menuHoldTime;
+        private float _viewHoldTime;
         private bool _lbUsedInChord;
         private bool _rbUsedInChord;
+        private bool _menuUsedInChord;
+        private bool _viewUsedInChord;
+        private bool _menuHoldConsumed;
+        private bool _viewHoldConsumed;
         private int _activeXInputSlot = -1;
+
+        public void ConsumeMenuHold() => _menuHoldConsumed = true;
+        public void ConsumeViewHold() => _viewHoldConsumed = true;
+        public bool IsMenuHoldConsumed => _menuHoldConsumed;
+        public bool IsViewHoldConsumed => _viewHoldConsumed;
         private float _xinputScanTimer;
         private bool _xinputUnavailable;
 
@@ -282,8 +299,43 @@ namespace DiceomancerGamepad.Core
             }
             LTDown = lt && !_prevLT; LTHeld = lt; LTUp = !lt && _prevLT;
             RTDown = rt && !_prevRT; RTHeld = rt; RTUp = !rt && _prevRT;
-            MenuDown = menu && !_prevMenu;
+            MenuDown = menu && !_prevMenu; MenuHeld = menu;
             ViewDown = view && !_prevView; ViewHeld = view;
+
+            // Track Menu / View tap vs hold (and suppress tap when used in LB chord or after hold action fires)
+            if (menu && lb) _menuUsedInChord = true;
+            if (view && lb) _viewUsedInChord = true;
+
+            if (menu)
+            {
+                _menuHoldTime += unscaledDt;
+                MenuHoldTime = _menuHoldTime;
+            }
+            else
+            {
+                if (_prevMenu && !_menuUsedInChord && !_menuHoldConsumed && _menuHoldTime < 0.38f)
+                    MenuTap = true;
+                _menuHoldTime = 0f;
+                MenuHoldTime = 0f;
+                _menuUsedInChord = false;
+                _menuHoldConsumed = false;
+            }
+
+            if (view)
+            {
+                _viewHoldTime += unscaledDt;
+                ViewHoldTime = _viewHoldTime;
+            }
+            else
+            {
+                if (_prevView && !_viewUsedInChord && !_viewHoldConsumed && _viewHoldTime < 0.38f)
+                    ViewTap = true;
+                _viewHoldTime = 0f;
+                ViewHoldTime = 0f;
+                _viewUsedInChord = false;
+                _viewHoldConsumed = false;
+            }
+
             LSDown = ls && !_prevLS;
             RSDown = rs && !_prevRS;
 
@@ -340,9 +392,9 @@ namespace DiceomancerGamepad.Core
 
             AnyActivityThisFrame =
                 ADown || BDown || XDown || YDown ||
-                AHeld || BHeld || LBHeld || RBHeld || LTHeld || RTHeld ||
+                AHeld || BHeld || XHeld || YHeld || LBHeld || RBHeld || LTHeld || RTHeld || MenuHeld || ViewHeld ||
                 LBDown || RBDown || LTDown || RTDown ||
-                MenuDown || ViewDown || LSDown || RSDown ||
+                MenuDown || MenuTap || ViewDown || ViewTap || LSDown || RSDown ||
                 NavPulse != Vector2Int.zero ||
                 LeftStick != Vector2.zero || RightStick != Vector2.zero || DPad != Vector2.zero;
         }
@@ -356,7 +408,7 @@ namespace DiceomancerGamepad.Core
         {
             ADown = AUp = BDown = XDown = YDown = false;
             LBDown = LBTap = RBDown = RBTap = LTDown = LTUp = RTDown = RTUp = false;
-            MenuDown = ViewDown = LSDown = RSDown = false;
+            MenuDown = MenuTap = ViewDown = ViewTap = LSDown = RSDown = false;
             NavPulse = Vector2Int.zero;
             AnyActivityThisFrame = false;
         }
@@ -364,7 +416,7 @@ namespace DiceomancerGamepad.Core
         private void ResetHolds()
         {
             AHeld = BHeld = XHeld = YHeld = false;
-            LBHeld = RBHeld = LTHeld = RTHeld = ViewHeld = false;
+            LBHeld = RBHeld = LTHeld = RTHeld = MenuHeld = ViewHeld = false;
             LeftStick = RightStick = DPad = Vector2.zero;
             _prevA = _prevB = _prevX = _prevY = false;
             _prevLB = _prevRB = _prevLT = _prevRT = false;
@@ -374,8 +426,16 @@ namespace DiceomancerGamepad.Core
             _dirRepeating = false;
             _lbHoldTime = 0f;
             _rbHoldTime = 0f;
+            _menuHoldTime = 0f;
+            _viewHoldTime = 0f;
+            MenuHoldTime = 0f;
+            ViewHoldTime = 0f;
             _lbUsedInChord = false;
             _rbUsedInChord = false;
+            _menuUsedInChord = false;
+            _viewUsedInChord = false;
+            _menuHoldConsumed = false;
+            _viewHoldConsumed = false;
         }
     }
 }
