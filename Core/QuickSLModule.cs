@@ -55,6 +55,43 @@ namespace DiceomancerGamepad.Core
         private float _lastSLTime = -10f;
         private bool _triggeredDuringCurrentHold;
         private bool _isReloading;
+        public bool IsReloading => _isReloading;
+        private static float _pauseClosingUntil;
+        internal static void OnPauseClosed() => _pauseClosingUntil = Time.unscaledTime + 0.25f;
+
+        // SubmitChangeRNumber is async void. Its return does not mean the roll has finished.
+        private static RollNumberManager _rollOwner;
+        private static bool _submitting;
+        private static float _rollExitTime;
+        private static int _idleFrames;
+
+        internal static void TrackNumberChange(RollNumberManager owner, bool submitting)
+        {
+            _rollOwner = owner;
+            _submitting = submitting;
+            _idleFrames = 0;
+            _rollExitTime = Time.unscaledTime;
+        }
+
+        private static bool RollPending => _rollOwner != null && _rollOwner == RollNumberManager.Instance;
+
+        private static void CheckRollCompletion()
+        {
+            if (!RollPending || _submitting || Time.unscaledTime - _rollExitTime < 0.2f) return;
+            var commands = PlayerCommandHandler.Instance;
+            if (commands == null || commands.GetIsCommandBusy() || commands.HasCommandInQueue() ||
+                ReflectionHelpers.HasPendingSubCommands(commands))
+                _idleFrames = 0;
+            else if (++_idleFrames >= 2)
+                _rollOwner = null;
+        }
+
+        private static bool SettingsOpen =>
+            (ModSettingsMenu.Instance != null && ModSettingsMenu.Instance.IsOpen) ||
+            (PauseMenu.Instance != null && PauseMenu.Instance.isPauseMenuShowing);
+
+        private static bool ChangingUI => PlayerCommandHandler.Instance != null &&
+            PlayerCommandHandler.Instance.GetCurrentSubCommand().Item2 is SubCommandChangeUI;
 
         // Instant Direct Battle SL state (consumed during GameManager.ContinueOnMap / InitializeGame)
         public static bool HasPendingInstantNode { get; private set; }
@@ -92,6 +129,20 @@ namespace DiceomancerGamepad.Core
             return false;
         }
 
+        private bool _captureReloadError;
+        private void OnEnable() => Application.logMessageReceived += CaptureReloadError;
+        private void OnDisable() => Application.logMessageReceived -= CaptureReloadError;
+
+        private void CaptureReloadError(string message, string trace, LogType type)
+        {
+            if (!_captureReloadError || (type != LogType.Exception && type != LogType.Error)) return;
+            if (Time.unscaledTime - _lastSLTime > 10f) { _captureReloadError = false; return; }
+            if (string.IsNullOrEmpty(message) || (!message.Contains("NullReferenceException") &&
+                !message.Contains("MissingReferenceException") && !message.Contains("ArgumentNullException"))) return;
+            _captureReloadError = false;
+            Plugin.Log?.LogWarning($"QuickSL exception +{Time.unscaledTime - _lastSLTime:F2}s, reloading={_isReloading}, rollPending={RollPending}: {message}\n{trace}");
+        }
+
         private void Awake()
         {
             Instance = this;
@@ -99,6 +150,7 @@ namespace DiceomancerGamepad.Core
 
         private void Update()
         {
+            CheckRollCompletion();
             if (!ModConfig.EnableQuickSL.Value || _isReloading) return;
 
             if (Input.GetKeyDown(ModConfig.QuickSLKeyboardKey.Value))
@@ -195,14 +247,17 @@ namespace DiceomancerGamepad.Core
                 return false;
             }
 
-            if (WorldManager.Instance != null && WorldManager.Instance.currentGeneratedChapterMap != null)
+            if (WorldManager.Instance == null || WorldManager.Instance.currentGeneratedChapterMap == null ||
+                SystemManager.Instance == null || PlayerCommandHandler.Instance == null)
             {
-                ChapterMapName chapter = WorldManager.Instance.currentGeneratedChapterMap.chapterMapName;
-                if (chapter == ChapterMapName.Prologue || chapter == ChapterMapName.TheWorldBetween)
-                {
-                    reason = "当前章节（序章/中间界）不支持读档";
-                    return false;
-                }
+                reason = "当前场景尚未就绪";
+                return false;
+            }
+            ChapterMapName chapter = WorldManager.Instance.currentGeneratedChapterMap.chapterMapName;
+            if (chapter == ChapterMapName.Prologue || chapter == ChapterMapName.TheWorldBetween)
+            {
+                reason = "当前章节（序章/中间界）不支持读档";
+                return false;
             }
 
             string saveDir = Application.persistentDataPath + "/FULLVERSAVE/";
@@ -231,12 +286,68 @@ namespace DiceomancerGamepad.Core
             }
 
             _lastSLTime = Time.unscaledTime;
+            _captureReloadError = true;
+            Plugin.Log?.LogInfo($"QuickSL requested: mode={mode}, rollPending={RollPending}, subcommand={PlayerCommandHandler.Instance.GetCurrentSubCommand().Item2?.GetType().Name}");
             StartCoroutine(ExecuteQuickSLRoutine(mode));
         }
 
         private IEnumerator ExecuteQuickSLRoutine(QuickSLMode mode)
         {
             _isReloading = true;
+            try
+            {
+                ResetHoldUI();
+                var world = WorldManager.Instance;
+                var scene = SceneManager.GetActiveScene();
+                var owner = RollNumberManager.Instance;
+                bool closingSettings = SettingsOpen || Time.unscaledTime < _pauseClosingUntil || ChangingUI;
+                float deadline = Time.unscaledTime + 3f;
+                if (closingSettings)
+                {
+                    if (ModSettingsMenu.Instance != null && ModSettingsMenu.Instance.IsOpen)
+                        ModSettingsMenu.Instance.Close();
+                    if (PauseMenu.Instance != null && PauseMenu.Instance.isPauseMenuShowing)
+                        PauseMenu.Instance.Resume();
+                    // Defer destruction until after this button event and the Resume tween.
+                    yield return null;
+                }
+
+                if (RollPending) PromptHUD.Instance?.ShowToast("等待改数结算后读档…", 1f);
+                while (true)
+                {
+                    var handler = PlayerCommandHandler.Instance;
+                    if (scene != SceneManager.GetActiveScene() || world == null || world != WorldManager.Instance ||
+                        world.currentGeneratedChapterMap == null || !ReferenceEquals(owner, RollNumberManager.Instance) ||
+                        handler == null || SystemManager.Instance == null || LevelLoader.Instance == null ||
+                        LevelLoader.Instance.GetCurrentLevelMode() != LevelLoader.CurrentLevelMode.InGame ||
+                        LevelLoader.Instance.GetTransitState() != LevelLoader.TransitState.Idle || SettingsOpen)
+                    {
+                        Plugin.Log?.LogWarning("QuickSL cancelled: scene or settings changed while waiting.");
+                        PromptHUD.Instance?.ShowToast("场景或设置已变化，已取消读档", 1.5f);
+                        yield break;
+                    }
+
+                    bool settling = RollPending || ChangingUI || Time.unscaledTime < _pauseClosingUntil ||
+                        (closingSettings && handler.GetIsCommandBusy());
+                    if (!settling) break;
+                    if (Time.unscaledTime >= deadline || (RollPending && !_submitting && owner.isInChoosingNumberMode))
+                    {
+                        Plugin.Log?.LogWarning($"QuickSL cancelled: submitting={_submitting}, subcommand={handler.GetCurrentSubCommand().Item2?.GetType().Name}");
+                        PromptHUD.Instance?.ShowToast("改数或场景切换尚未完成，请稍后重试", 1.5f);
+                        yield break;
+                    }
+                    yield return null;
+                }
+                yield return ReloadScene(mode);
+            }
+            finally
+            {
+                _isReloading = false;
+            }
+        }
+
+        private IEnumerator ReloadScene(QuickSLMode mode)
+        {
             HasPendingInstantNode = false;
             SuppressTransitionWipes = false;
 
@@ -264,11 +375,6 @@ namespace DiceomancerGamepad.Core
 
             try
             {
-                if (PauseMenu.Instance != null && PauseMenu.Instance.isPauseMenuShowing)
-                {
-                    PauseMenu.Instance.Resume();
-                }
-
                 // IMPORTANT: Do NOT call LeaveChooseRNumberWithoutDoingAnything() or LeavePickCardMode()
                 // right before LoadSceneAsync — resolving those UniTasks wakes up PlayerCommandHandler's
                 // ExecuteNewSubCommand() continuation right as _executingSubCommand is cleared and the scene unloads!
@@ -283,56 +389,33 @@ namespace DiceomancerGamepad.Core
                 Plugin.Log.LogError($"QuickSL pre-cleanup failed: {ex}");
                 HasPendingInstantNode = false;
                 SuppressTransitionWipes = false;
-                _isReloading = false;
                 yield break;
             }
 
-            if (directNodeRestart)
+            AsyncOperation op;
+            try
             {
-                // Skip LevelLoader's 0.75s BlackScreen + 0.25s Idle wipe and load Scenes/Main directly!
-                AsyncOperation op = SceneManager.LoadSceneAsync("Scenes/Main");
-                while (op != null && !op.isDone)
-                {
-                    yield return null;
-                }
-
-                // Sync LevelLoader's camera & state just like LevelLoader.LoadSceneAsync does
-                if (LevelLoader.Instance != null)
-                {
-                    if (LlShaderCanvasField?.GetValue(LevelLoader.Instance) is Canvas shaderCanvas && Camera.main != null)
-                    {
-                        shaderCanvas.worldCamera = Camera.main;
-                    }
-                    LlCurrentLevelModeField?.SetValue(LevelLoader.Instance, LevelLoader.CurrentLevelMode.InGame);
-                    LlTransitStateField?.SetValue(LevelLoader.Instance, LevelLoader.TransitState.Idle);
-                }
-
-                // Wait briefly for the battle initialization command to fire
-                yield return new WaitForSecondsRealtime(0.45f);
+                op = SceneManager.LoadSceneAsync("Scenes/Main");
+                if (op == null) throw new InvalidOperationException("Failed to start scene load.");
             }
-            else
+            catch (Exception ex)
             {
-                // Return to map: fast direct load onto Map (still skipping the 0.75s black fade-out!)
-                AsyncOperation op = SceneManager.LoadSceneAsync("Scenes/Main");
-                while (op != null && !op.isDone)
-                {
-                    yield return null;
-                }
-
-                if (LevelLoader.Instance != null)
-                {
-                    if (LlShaderCanvasField?.GetValue(LevelLoader.Instance) is Canvas shaderCanvas && Camera.main != null)
-                    {
-                        shaderCanvas.worldCamera = Camera.main;
-                    }
-                    LlCurrentLevelModeField?.SetValue(LevelLoader.Instance, LevelLoader.CurrentLevelMode.InGame);
-                    LlTransitStateField?.SetValue(LevelLoader.Instance, LevelLoader.TransitState.Idle);
-                }
-
-                yield return new WaitForSecondsRealtime(0.35f);
+                HasPendingInstantNode = false;
+                ClearSuppressWipe();
+                Plugin.Log?.LogError($"QuickSL scene load failed: {ex}");
+                PromptHUD.Instance?.ShowToast("读档失败，请查看插件日志", 1.5f);
+                yield break;
             }
+            while (!op.isDone) yield return null;
 
-            _isReloading = false;
+            if (LevelLoader.Instance != null)
+            {
+                if (LlShaderCanvasField?.GetValue(LevelLoader.Instance) is Canvas shaderCanvas && Camera.main != null)
+                    shaderCanvas.worldCamera = Camera.main;
+                LlCurrentLevelModeField?.SetValue(LevelLoader.Instance, LevelLoader.CurrentLevelMode.InGame);
+                LlTransitStateField?.SetValue(LevelLoader.Instance, LevelLoader.TransitState.Idle);
+            }
+            yield return new WaitForSecondsRealtime(directNodeRestart ? 0.45f : 0.35f);
         }
 
         /// <summary>

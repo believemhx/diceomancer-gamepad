@@ -89,7 +89,7 @@ namespace DiceomancerGamepad.Navigation
             }
             if (inBattle && viewBtn != null && viewBtn.activeInHierarchy)
             {
-                hud?.PlaceInlineBadgeOnTransform(viewBtn.transform, XboxIcon.X, BadgeAnchor.BottomLeft, 0f);
+                hud?.PlaceInlineBadgeOnTransform(viewBtn.transform, viewingBattlefield ? XboxIcon.B : XboxIcon.X, BadgeAnchor.BottomLeft, 0f);
             }
             if (cancel != null && cancel.isActiveAndEnabled && cancel.IsInteractable())
                 hud?.PlaceInlineBadgeOnTransform(cancel.transform, XboxIcon.B, BadgeAnchor.BottomLeft, 0f);

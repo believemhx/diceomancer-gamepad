@@ -36,7 +36,23 @@ namespace DiceomancerGamepad.Navigation
         private GameObject _bookRoot;
         private bool _usedBook;
         private float _refreshAt;
-        private Button _prevPage, _nextPage;
+        private Button _prevPage, _nextPage, _resultsLog, _resultsHome, _resultsMenu;
+        private static readonly FieldInfo FishingTrack = AccessTools.Field(typeof(FishingRod), "trackSpriteRenderer");
+        private static readonly FieldInfo FishingExit = AccessTools.Field(typeof(SmallGameFishing), "buttonTransform");
+        private static readonly FieldInfo DialogText = AccessTools.Field(typeof(TachiEDialogue.TachiEDialogueBuilder), "dialogue");
+        private static readonly FieldInfo JudgeTarget = AccessTools.Field(typeof(SmallGameCircleJudge), "judgeCircleUI");
+
+        internal static void ShowAction(Component owner)
+        {
+            var hud = PromptHUD.Instance;
+            var field = owner is SmallGameCircleJudge ? JudgeTarget : DialogText;
+            var target = field?.GetValue(owner) as Component;
+            hud?.HideModeHintBanner();
+            hud?.HideCardTopPrompts();
+            hud?.BeginInlineBadges();
+            hud?.PlaceInlineBadgeOnTransform(target != null ? target.transform : owner.transform, XboxIcon.A, BadgeAnchor.BottomRight, -4f);
+            hud?.EndInlineBadges();
+        }
         private static readonly FieldInfo DieCollider = AccessTools.Field(typeof(RollNumberSettingMenuButton), "iconCollider");
         private static readonly FieldInfo BuyCollider = AccessTools.Field(typeof(ButtonForUpgrade), "col2D");
         private static readonly FieldInfo LeftRightCollider = AccessTools.Field(typeof(AscensionLevelButton), "col2D");
@@ -55,6 +71,10 @@ namespace DiceomancerGamepad.Navigation
         private static readonly FieldInfo UpgradeOptions = AccessTools.Field(typeof(CareerUpgradeManager), "_careerUpgradeOptions");
         private static readonly FieldInfo UpgradeDetail = AccessTools.Field(typeof(CareerUpgradeManager), "careerUpgradeDetail");
         private static readonly MethodInfo ScrollTree = AccessTools.Method(typeof(CareerUpgradeManager), "Scroll");
+        private static readonly FieldInfo HomeAction = AccessTools.Field(typeof(SmallGameMainMenuButton), "tagName");
+        private static readonly FieldInfo HomeCollider = AccessTools.Field(typeof(SmallGameMainMenuButton), "_collider2D");
+        private static readonly FieldInfo HomePlay = AccessTools.Field(typeof(SmallGameMainMenu), "playButton");
+        private static readonly FieldInfo HomeButtons = AccessTools.Field(typeof(SmallGameMainMenu), "buttons");
         private static readonly FieldInfo HomeTag = AccessTools.Field(typeof(SmallGameMainMenuButton), "buttonTag");
         private static readonly FieldInfo Ascension = AccessTools.Field(typeof(SmallGameMainMenu), "ascensionBox");
         private static readonly FieldInfo BoxOpen = AccessTools.Field(typeof(AscensionBox), "_isAscensionOpen");
@@ -77,6 +97,7 @@ namespace DiceomancerGamepad.Navigation
         private static Collider2D SpriteCollider(MonoBehaviour sprite) => sprite switch
         {
             RollNumberSettingMenuButton => DieCollider?.GetValue(sprite) as Collider2D,
+            SmallGameMainMenuButton => HomeCollider?.GetValue(sprite) as Collider2D,
             ButtonForUpgrade => BuyCollider?.GetValue(sprite) as Collider2D,
             AscensionLevelButton => LeftRightCollider?.GetValue(sprite) as Collider2D,
             _ => sprite.GetComponent<Collider2D>()
@@ -149,7 +170,7 @@ namespace DiceomancerGamepad.Navigation
                 // The native hover animation already highlights the selected tag.
                 hud?.HideFocusFrame();
                 var tag = HomeTag?.GetValue(menuButton) as SpriteRenderer;
-                hud?.PlaceMenuBadge(tag != null ? tag.transform : menuButton.transform);
+                if (HomeShortcut(menuButton) == null) hud?.PlaceMenuBadge(tag != null ? tag.transform : menuButton.transform);
             }
             else if (next is CardBase card)
             {
@@ -219,7 +240,13 @@ namespace DiceomancerGamepad.Navigation
                 Clear();
                 PromptHUD.Instance?.ResetInlineBadges();
                 PromptHUD.Instance?.HideCardTopPrompts();
-                PromptHUD.Instance?.ShowModeHintBanner(new PromptEntry(XboxIcon.DPadUD, "滚动日志"), new PromptEntry(XboxIcon.B, "关闭"));
+                var logHud = PromptHUD.Instance;
+                logHud?.HideModeHintBanner();
+                logHud?.BeginInlineBadges();
+                var close = log.logWindow != null ? FindButton(log.logWindow.transform, "ToggleLog") : null;
+                if (Usable(close)) Badge(close, XboxIcon.B);
+                else if (log.logWindow != null) logHud?.PlaceInlineBadgeOnTransform(log.logWindow.transform, XboxIcon.B, BadgeAnchor.TopRight, -12f);
+                logHud?.EndInlineBadges();
                 if (input.BDown)
                 {
                     log.ToggleLog();
@@ -243,7 +270,9 @@ namespace DiceomancerGamepad.Navigation
             hud?.HideModeHintBanner();
             if (Usable(credits))
             {
-                hud?.ShowModeHintBanner(new PromptEntry(XboxIcon.DPadUD, "滚动"), new PromptEntry(XboxIcon.B, "返回"));
+                hud?.BeginInlineBadges();
+                Badge(FindButton(credits, "CloseCredit"), XboxIcon.B);
+                hud?.EndInlineBadges();
                 hud?.HideFocusFrame();
                 if (input.BDown) credits.CloseCredit();
                 else
@@ -265,13 +294,17 @@ namespace DiceomancerGamepad.Navigation
             AddControls<Button>(colors);
             AddControls<Slider>(colors);
             var current = Navigate(input);
-            hud?.ShowModeHintBanner(new PromptEntry(XboxIcon.LT, "减少"), new PromptEntry(XboxIcon.RT, "增加"),
-                new PromptEntry(XboxIcon.B, "保存返回"));
+            hud?.BeginInlineBadges();
+            Badge(FindButton(colors, "SaveAndBackButton"), XboxIcon.B);
             if (current is Slider slider)
             {
+                ShowFocusOnTransform(slider.transform, new Vector2(110, 48), null);
+                hud?.PlaceInlineBadgeOnTransform(slider.transform, XboxIcon.LT, BadgeAnchor.Left, 8f);
+                hud?.PlaceInlineBadgeOnTransform(slider.transform, XboxIcon.RT, BadgeAnchor.Right, 8f);
                 float direction = (input.RTHeld ? 1f : 0f) - (input.LTHeld ? 1f : 0f);
                 if (direction != 0) slider.value += direction * (slider.maxValue - slider.minValue) * Time.unscaledDeltaTime * 0.5f;
             }
+            hud?.EndInlineBadges();
             if (input.ADown || input.YDown) Activate(current);
             else if (input.BDown)
             {
@@ -336,6 +369,9 @@ namespace DiceomancerGamepad.Navigation
             }
             else
             {
+                _resultsLog = FindButton(panel, "ToggleLog");
+                _resultsHome = FindButton(panel, "BackToMiddleRealm");
+                _resultsMenu = FindButton(panel, "BackToMainMenu");
                 var cards = panel.GetComponentInChildren<CardsOnBook>();
                 var relics = panel.GetComponentInChildren<RelicsOnBook>();
                 BindPages(cards, true);
@@ -365,13 +401,19 @@ namespace DiceomancerGamepad.Navigation
             }
             if (root == null || !root.activeInHierarchy) return;
             if (root != _bookRoot || Time.unscaledTime >= _refreshAt || input.NavPulse != Vector2Int.zero ||
-                input.ADown || input.YDown || input.LTDown || input.RTDown ||
+                input.ADown || input.YDown || input.BDown || input.LTDown || input.RTDown ||
                 _items.Exists(item => item == null || !item.gameObject.activeInHierarchy))
                 CollectBook(root, result != null);
             var hud = PromptHUD.Instance;
             hud?.BeginInlineBadges();
             Badge(_prevPage, XboxIcon.LT);
             Badge(_nextPage, XboxIcon.RT);
+            if (result != null)
+            {
+                Badge(_resultsLog, XboxIcon.X);
+                Badge(_resultsHome, XboxIcon.Y);
+                Badge(_resultsMenu, XboxIcon.B);
+            }
             if (result == null)
             {
                 var back = ReflectionHelpers.GetUIManagerBackButton(UIManager.Instance);
@@ -379,6 +421,11 @@ namespace DiceomancerGamepad.Navigation
                     hud?.PlaceInlineBadgeOnTransform(back.transform, XboxIcon.B, BadgeAnchor.BottomLeft, 0f);
             }
             hud?.EndInlineBadges();
+            if (result != null && ((input.BDown && Click(_resultsMenu)) || (input.YDown && Click(_resultsHome))))
+            {
+                Clear();
+                return;
+            }
             if ((input.LTDown && Click(_prevPage)) || (input.RTDown && Click(_nextPage)))
             {
                 Clear();
@@ -402,7 +449,7 @@ namespace DiceomancerGamepad.Navigation
                     }
                 }
             }
-            if (input.ADown || input.YDown) Activate(selected);
+            if (input.ADown || (result == null && input.YDown)) Activate(selected);
         }
 
         public bool DiceSettings(XboxInputState input)
@@ -423,6 +470,9 @@ namespace DiceomancerGamepad.Navigation
                 return true;
             }
 
+            hud?.BeginInlineBadges();
+            hud?.PlaceInlineBadgeOnTransform(button.transform, XboxIcon.B);
+            hud?.EndInlineBadges();
             if (input.BDown || input.XDown)
             {
                 Clear();
@@ -467,9 +517,35 @@ namespace DiceomancerGamepad.Navigation
             bool canPress = manager.currentHighlightedOption == option && Usable(unlock)
                 && Usable(SpriteCollider(unlock));
             hud?.BeginInlineBadges();
+            Badge(FindButton(manager, "CloseUpgradePanel"), XboxIcon.B);
             if (canPress) hud?.PlaceInlineBadgeOnTransform(unlock.transform, XboxIcon.Y, BadgeAnchor.BottomLeft, 0f);
             hud?.EndInlineBadges();
             if (canPress && input.YDown && !input.ADown) ClickSprite(unlock);
+        }
+
+        private static XboxIcon? HomeShortcut(SmallGameMainMenuButton button) =>
+            HomeAction?.GetValue(button) switch
+            {
+                MainMenuSubGame.Powers => XboxIcon.X,
+                MainMenuSubGame.UpgradeAndQuests => XboxIcon.RB,
+                MainMenuSubGame.Play => XboxIcon.Y,
+                _ => null
+            };
+
+        private static readonly List<Button> ButtonScratch = new();
+        internal static Button FindButton(Component root, string method)
+        {
+            if (root == null) return null;
+            root.GetComponentsInChildren(false, ButtonScratch);
+            Button match = null;
+            foreach (var b in ButtonScratch)
+            {
+                for (int i = 0; i < b.onClick.GetPersistentEventCount(); i++)
+                    if (b.onClick.GetPersistentMethodName(i) == method) { match = b; break; }
+                if (match != null) break;
+            }
+            ButtonScratch.Clear();
+            return match;
         }
 
         private void Home(XboxInputState input, SmallGameMainMenu home)
@@ -490,6 +566,7 @@ namespace DiceomancerGamepad.Navigation
                 var right = BoxRight?.GetValue(box) as AscensionLevelButton;
                 if (Usable(left)) hud?.PlaceInlineBadgeOnTransform(left.transform, XboxIcon.LT, BadgeAnchor.BottomLeft, 0f);
                 if (Usable(right)) hud?.PlaceInlineBadgeOnTransform(right.transform, XboxIcon.RT, BadgeAnchor.BottomLeft, 0f);
+                hud?.PlaceInlineBadgeOnTransform(box.transform, XboxIcon.B, BadgeAnchor.BottomRight, -4f);
                 if (input.BDown) box.ToggleAscensionOpen();
                 else if (input.LTDown) ClickSprite(left);
                 else if (input.RTDown) ClickSprite(right);
@@ -500,13 +577,28 @@ namespace DiceomancerGamepad.Navigation
                 return;
             }
             _items.Clear();
-            AddControls<SmallGameMainMenuButton>(home);
+            AddEntries<SmallGameMainMenuButton>(home, HomeButtons);
+            if (_items.Count == 0) AddControls<SmallGameMainMenuButton>(home);
+            var playRoot = HomePlay?.GetValue(home) as GameObject;
+            var play = playRoot != null ? playRoot.GetComponentInChildren<SmallGameMainMenuButton>() : null;
+            if (Usable(play) && !_items.Contains(play)) _items.Add(play);
+            _items.RemoveAll(item => !Usable(SpriteCollider((SmallGameMainMenuButton)item)));
+            SmallGameMainMenuButton shortcut = null;
+            foreach (SmallGameMainMenuButton button in _items)
+            {
+                var icon = HomeShortcut(button);
+                if (!icon.HasValue) continue;
+                var tag = HomeTag?.GetValue(button) as SpriteRenderer;
+                hud?.PlaceInlineBadgeOnTransform(tag != null ? tag.transform : button.transform, icon.Value, BadgeAnchor.BottomRight, -4f);
+                if ((icon == XboxIcon.X && input.XDown) || (icon == XboxIcon.Y && input.YDown) ||
+                    (icon == XboxIcon.RB && input.RBTap)) shortcut = button;
+            }
             var selected = Navigate(input) as SmallGameMainMenuButton;
             hud?.EndInlineBadges();
-            if (selected != null && (input.ADown || input.YDown))
+            if (shortcut != null || (selected != null && input.ADown))
             {
                 Clear();
-                ClickSprite(selected);
+                ClickSprite(shortcut ?? selected);
             }
         }
 
@@ -520,20 +612,37 @@ namespace DiceomancerGamepad.Navigation
                 return true;
             }
             if (game is SmallGameCircleJudge) return false;
-            if (game is SmallGameFishing && SceneObjectTracker.ActiveFishingRod != null &&
+            var hud = PromptHUD.Instance;
+            hud?.HideModeHintBanner();
+            if (game is SmallGameFishing fishing && SceneObjectTracker.ActiveFishingRod != null &&
                 ReflectionHelpers.IsFishingRunning(SceneObjectTracker.ActiveFishingRod))
             {
-                PromptHUD.Instance?.HideFocusFrame();
-                PromptHUD.Instance?.ShowModeHintBanner(new PromptEntry(XboxIcon.A, "拉杆"), new PromptEntry(XboxIcon.B, "结束钓鱼"));
-                if (input.BDown) ((SmallGameFishing)game).LeaveSmallGameInAdvance();
+                var rod = SceneObjectTracker.ActiveFishingRod;
+                var track = FishingTrack?.GetValue(rod) as SpriteRenderer;
+                var leave = FishingExit?.GetValue(fishing) as Transform;
+                hud?.HideFocusFrame();
+                hud?.BeginInlineBadges();
+                hud?.PlaceInlineBadgeOnTransform(track != null ? track.transform : rod.transform, XboxIcon.A, BadgeAnchor.BottomRight, -4f);
+                if (leave != null && leave.gameObject.activeInHierarchy)
+                    hud?.PlaceInlineBadgeOnTransform(leave, XboxIcon.B);
+                hud?.EndInlineBadges();
+                if (input.BDown) fishing.LeaveSmallGameInAdvance();
                 return true;
+            }
+            if (game is SmallGamePortal || game is SmallGameFishing)
+            {
+                var confirm = FindButton(game, game is SmallGamePortal ? "EnterPortal" : "ConfirmStartFishing");
+                hud?.BeginInlineBadges();
+                Badge(confirm, XboxIcon.Y);
+                hud?.EndInlineBadges();
+                if (input.YDown && Click(confirm)) return true;
             }
             _items.Clear();
             AddControls<Button>(game);
             AddControls<Toggle>(game);
             if (_items.Count == 0) return false;
             var selected = Navigate(input);
-            if (input.ADown || input.YDown) Activate(selected);
+            if (input.ADown || (input.YDown && !(game is SmallGamePortal || game is SmallGameFishing))) Activate(selected);
             return true;
         }
     }

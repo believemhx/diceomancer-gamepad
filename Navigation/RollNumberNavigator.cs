@@ -23,6 +23,7 @@ namespace DiceomancerGamepad.Navigation
     {
         private RNumber _focusedNumber;
         private int _pulledHandIndex = -1;
+        private CardBase _awaitingCardFocus;
         private bool _browsingHand;
         private int _handBrowseIdx;
         private CardBase _lastHandBrowseVisual;
@@ -48,8 +49,10 @@ namespace DiceomancerGamepad.Navigation
             {
                 PromptHUD.Instance?.HideRadialHold();
             }
+            _waitForRelease = false;
             _focusedNumber = null;
             _pulledHandIndex = -1;
+            _awaitingCardFocus = null;
             _browsingHand = false;
             _lastHandBrowseVisual = null;
             _cancelHoldTimer = 0f;
@@ -61,24 +64,25 @@ namespace DiceomancerGamepad.Navigation
         public void PullHandCardStep(int step)
         {
             var rnm = RollNumberManager.Instance;
-            if (rnm == null || CardManager.Instance == null || CardManager.Instance.cardHand.Count == 0) return;
+            if (rnm == null || !ReflectionHelpers.IsRnmReady(rnm) || ReflectionHelpers.IsRnmSettingMenuShowing(rnm) ||
+                CardManager.Instance == null || CardManager.Instance.cardHand.Count == 0) return;
 
-            _browsingHand = false;
-            _lastHandBrowseVisual = null;
+            if (_browsingHand) ExitHandBrowse(CardManager.Instance);
+            _cancelHoldTimer = 0f;
             PromptHUD.Instance?.HideCardTopPrompts();
 
-            int handCount = CardManager.Instance.cardHand.Count;
-            if (_pulledHandIndex < 0)
-                _pulledHandIndex = step > 0 ? 0 : handCount - 1;
-            else
-                _pulledHandIndex = (_pulledHandIndex + step + handCount) % handCount;
-
-            CardBase card = CardManager.Instance.cardHand[_pulledHandIndex];
+            // The raised card leaves cardHand. Its former slot now contains its successor.
+            var hand = CardManager.Instance.cardHand;
+            int next = _pulledHandIndex < 0 ? (step > 0 ? 0 : hand.Count - 1)
+                : (step > 0 ? _pulledHandIndex % hand.Count : (_pulledHandIndex + hand.Count - 1) % hand.Count);
+            CardBase card = hand[next];
             if (card != null)
             {
+                _pulledHandIndex = next + (_pulledHandIndex >= 0 && next >= _pulledHandIndex ? 1 : 0);
                 CardManager.Instance.PutCardUpToBeRolled(card);
                 AudioManager.Instance?.PlaySFXOnce("UIButtonHover");
-                _focusedNumber = FindFirstValidNumberOnCard(rnm, card) ?? _focusedNumber;
+                _awaitingCardFocus = card;
+                _focusedNumber = null;
             }
         }
 
@@ -125,10 +129,24 @@ namespace DiceomancerGamepad.Navigation
             PromptHUD.Instance?.HideCardTopPrompts();
             List<RNumber> validNumbers = CollectValidRNumbers(rnm);
 
-            if (validNumbers.Count == 0)
+            if (_pulledHandIndex < 0 || input.NavPulse != Vector2Int.zero) _awaitingCardFocus = null;
+            if (_awaitingCardFocus != null)
+            {
+                // Numbers can become visible a frame after the card enters Viewed.
+                _focusedNumber = FindFirstValidNumberOnCard(validNumbers, _awaitingCardFocus);
+                if (_focusedNumber != null) _awaitingCardFocus = null;
+            }
+            // A fast confirm during the raise animation must never pick a board number.
+            // Explicit navigation still allows moving off a card that has no valid numbers.
+            if (_awaitingCardFocus != null)
+            {
+                ReflectionHelpers.SetRnmHighlighted(rnm, null);
+                PromptHUD.Instance?.HideFocusFrame();
+            }
+            else if (validNumbers.Count == 0)
             {
                 PromptHUD.Instance?.HideFocusFrame();
-                if (hasHandCards && input.NavPulse.y < 0)
+                if (hasHandCards && _pulledHandIndex < 0 && input.NavPulse.y < 0)
                 {
                     EnterHandBrowse(rnm, cm);
                     return;
@@ -170,8 +188,6 @@ namespace DiceomancerGamepad.Navigation
             if (_pulledHandIndex >= 0)
             {
                 ShowHintAboveManaBar(inBattle,
-                    new PromptEntry(XboxIcon.DPad, "选卡面数字"),
-                    new PromptEntry(XboxIcon.A, "修改数字"),
                     new PromptEntry(XboxIcon.B, "收回手牌重选"),
                     new PromptEntry(XboxIcon.RB, "换下一张牌")
                 );
@@ -179,16 +195,14 @@ namespace DiceomancerGamepad.Navigation
             else if (hasHandCards)
             {
                 ShowHintAboveManaBar(inBattle,
-                    new PromptEntry(XboxIcon.DPad, "选数字 / 按下选牌"),
-                    new PromptEntry(XboxIcon.A, "修改数字"),
+                    new PromptEntry(XboxIcon.DPadUD, "下选手牌"),
+                    new PromptEntry(XboxIcon.RB, "拉起手牌"),
                     new PromptEntry(XboxIcon.B, "长按放弃(扣骰子)")
                 );
             }
             else
             {
                 ShowHintAboveManaBar(inBattle,
-                    new PromptEntry(XboxIcon.DPad, "切换数字"),
-                    new PromptEntry(XboxIcon.A, "修改数字"),
                     new PromptEntry(XboxIcon.B, "长按放弃(扣骰子)")
                 );
             }
@@ -198,7 +212,7 @@ namespace DiceomancerGamepad.Navigation
             {
                 RNumber chosen = _focusedNumber;
                 _focusedNumber = null;
-                _pulledHandIndex = -1;
+                // A multi-number instruction keeps the card raised until its last pick.
                 PromptHUD.Instance?.HideFocusFrame();
                 PromptHUD.Instance?.HideModeHintBanner();
                 ReflectionHelpers.SubmitRnmSelection(rnm, chosen);
@@ -210,7 +224,9 @@ namespace DiceomancerGamepad.Navigation
             {
                 if (input.BDown && cm != null)
                 {
-                    cm.AllViewCardReturnToOriginPlace();
+                    _waitForRelease = true;
+                    _cancelHoldTimer = 0f;
+                    cm.PutCardUpToBeRolled(null);
                     _pulledHandIndex = -1;
                     _focusedNumber = null;
                     AudioManager.Instance?.PlaySFXOnce("UIButtonClick");
@@ -253,6 +269,7 @@ namespace DiceomancerGamepad.Navigation
         private void UpdateHandBrowseMode(XboxInputState input, float dt, RollNumberManager rnm, CardManager cm)
         {
             var hand = cm.cardHand;
+            _handBrowseIdx = Mathf.Clamp(_handBrowseIdx, 0, hand.Count - 1);
 
             // D-Pad Up returns smoothly back to scene numbers!
             if (input.NavPulse.y > 0)
@@ -284,8 +301,6 @@ namespace DiceomancerGamepad.Navigation
 
             PromptHUD.Instance?.ShowCardTopPrompts(topWorld, 14f, new PromptEntry(XboxIcon.A, "拉起修改数字"));
             ShowHintAboveManaBar(true,
-                new PromptEntry(XboxIcon.DPadLR, "选择手牌"),
-                new PromptEntry(XboxIcon.A, "拉起改数"),
                 new PromptEntry(XboxIcon.DPadUD, "按上回场上数字"),
                 new PromptEntry(XboxIcon.B, "长按放弃(扣骰子)")
             );
@@ -298,7 +313,8 @@ namespace DiceomancerGamepad.Navigation
                 _pulledHandIndex = chosenIdx;
                 cm.PutCardUpToBeRolled(card);
                 AudioManager.Instance?.PlaySFXOnce("UIButtonClick");
-                _focusedNumber = FindFirstValidNumberOnCard(rnm, card);
+                _awaitingCardFocus = card;
+                _focusedNumber = null;
                 return;
             }
 
@@ -415,10 +431,9 @@ namespace DiceomancerGamepad.Navigation
             return result;
         }
 
-        private RNumber FindFirstValidNumberOnCard(RollNumberManager rnm, CardBase card)
+        private static RNumber FindFirstValidNumberOnCard(List<RNumber> valid, CardBase card)
         {
             if (card == null || card.rollableNumbers == null) return null;
-            var valid = CollectValidRNumbers(rnm);
             foreach (var rn in card.rollableNumbers)
             {
                 if (valid.Contains(rn)) return rn;

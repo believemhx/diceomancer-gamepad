@@ -140,6 +140,10 @@ namespace DiceomancerGamepad.Navigation
         private static readonly MethodInfo TdEndDialogue = AccessTools.Method(typeof(TachiEDialogueBuilder), "EndDialogueScene");
         private static readonly MethodInfo TdShowDialogue = AccessTools.Method(typeof(TachiEDialogueBuilder), "ShowDialogue");
 
+        internal static bool HasPendingSubCommands(PlayerCommandHandler handler) =>
+            handler.GetCurrentSubCommand().Item1 ||
+            (PchSubCommandsQueue?.GetValue(handler) is Queue<SubCommand> queue && queue.Count > 0);
+
         public static void ResetPlayerCommandHandler()
         {
             var pch = PlayerCommandHandler.Instance;
@@ -363,6 +367,19 @@ namespace DiceomancerGamepad.Navigation
         public static GameObject GetPickCardViewBattlefieldButton(PickCardManager pcm) => pcm != null ? PcmViewBattlefieldButton?.GetValue(pcm) as GameObject : null;
 
         // Tooltip
+        private static readonly MethodInfo NextPreview = AccessTools.Method(typeof(TooltipSystem), "TryToShowNextPreviewCard");
+        private static readonly FieldInfo PreviewHint = AccessTools.Field(typeof(TooltipSystem), "multiCardsTip");
+
+        public static Transform GetPreviewHint()
+        {
+            var ts = TooltipSystem.Instance;
+            if (ts == null || ts.GetLockStatus() || NextPreview == null || !ts.HasMultiplePreviewCards()) return null;
+            var hint = PreviewHint?.GetValue(ts) as SpriteRenderer;
+            return hint != null && hint.enabled && hint.gameObject.activeInHierarchy ? hint.transform : null;
+        }
+
+        public static void CyclePreview() => NextPreview?.Invoke(TooltipSystem.Instance, null);
+
         public static void ToggleLockTooltip()
         {
             if (TooltipSystem.Instance != null)
@@ -412,6 +429,9 @@ namespace DiceomancerGamepad.Navigation
             }
             return false;
         }
+
+        internal static bool IsJudgeRunning(SmallGameCircleJudge judge) =>
+            judge != null && CjStarted?.GetValue(judge) is true;
 
         public static bool TryTriggerCircleJudge(SmallGameCircleJudge judge)
         {

@@ -32,7 +32,7 @@ namespace DiceomancerGamepad.Navigation
         private int _mainMenuIdx;
         private MainMenuButton _lastMainMenuSelected;
         private int _lootIdx;
-        private Button _hoveredLootButton;
+        private Button _hoveredChoiceButton;
         private Component _choiceGroup;
         private bool _choiceReady;
         private Component _pendingReward;
@@ -40,6 +40,7 @@ namespace DiceomancerGamepad.Navigation
         private int _rewardFrame;
 
         private int _storyIdx;
+        private int _storyFrame;
         private int _restIdx;
         private RestOptionBase _lastHoveredRest;
         private StoreEntry _focusedStoreItem;
@@ -52,6 +53,7 @@ namespace DiceomancerGamepad.Navigation
         private GameObject _cachedStoreScene;
         private Button _cachedStoreLeaveBtn;
 
+        private static readonly System.Reflection.FieldInfo AbandonConfirm = HarmonyLib.AccessTools.Field(typeof(AbandonRunPanel), "confirmButton");
         private static readonly System.Reflection.FieldInfo PmExitGameCardField = HarmonyLib.AccessTools.Field(typeof(PauseMenu), "exitGameCard");
         private static readonly System.Reflection.FieldInfo PmAbandonRunCardField = HarmonyLib.AccessTools.Field(typeof(PauseMenu), "abandonRunCard");
         private static readonly System.Reflection.FieldInfo PmBackToMainMenuBtnField = HarmonyLib.AccessTools.Field(typeof(PauseMenu), "backToMainMenuButton");
@@ -93,14 +95,32 @@ namespace DiceomancerGamepad.Navigation
             var newGamePanel = ReflectionHelpers.GetNewGamePanel(mainMenu);
             if (newGamePanel != null && newGamePanel.gameObject.activeInHierarchy)
             {
-                UpdateGenericUGUI(input, newGamePanel.transform, "选择选项", newGamePanel.HidePanel, allowYConfirmFocused: true);
+                var back = PanelNavigator.FindButton(newGamePanel, "HidePanel");
+                PromptHUD.Instance?.BeginInlineBadges();
+                PromptHUD.Instance?.PlaceInlineBadgeOnTransform(back != null ? back.transform : newGamePanel.transform, XboxIcon.B, BadgeAnchor.BottomRight, -4f);
+                PromptHUD.Instance?.EndInlineBadges();
+                UpdateGenericUGUI(input, newGamePanel.transform, newGamePanel.HidePanel, allowYConfirmFocused: true);
                 return;
             }
 
             var abandonPanel = ReflectionHelpers.GetAbandonPanel(mainMenu);
             if (abandonPanel != null && abandonPanel.gameObject.activeInHierarchy)
             {
-                UpdateGenericUGUI(input, abandonPanel.transform, "确认操作", abandonPanel.HidePanel, allowYConfirmFocused: true);
+                var yes = AbandonConfirm?.GetValue(abandonPanel) as Button;
+                var no = PanelNavigator.FindButton(abandonPanel, "HidePanel");
+                if (no == null)
+                {
+                    foreach (var other in abandonPanel.GetComponentsInChildren<Button>())
+                        if (other != yes) { no = other; break; }
+                }
+                var panelHud = PromptHUD.Instance;
+                panelHud?.HideFocusFrame();
+                panelHud?.BeginInlineBadges();
+                if (yes != null) panelHud?.PlaceInlineBadgeOnTransform(yes.transform, XboxIcon.Y);
+                if (no != null) panelHud?.PlaceInlineBadgeOnTransform(no.transform, XboxIcon.B);
+                panelHud?.EndInlineBadges();
+                if (input.BDown) abandonPanel.HidePanel();
+                else if (input.YDown) PanelNavigator.Click(yes);
                 return;
             }
 
@@ -186,8 +206,19 @@ namespace DiceomancerGamepad.Navigation
             {
                 _sliderEditMode = false;
 
-                Button primaryConfirmBtn = FindPauseSubCardConfirmButton(pm, activeSubCard);
-                Button cancelBtn = FindPauseSubCardCancelButton(activeSubCard);
+                Button primaryConfirmBtn, cancelBtn;
+                bool abandoning = activeSubCard == PmAbandonRunCardField?.GetValue(pm) as SettingCardWhichCanCenter;
+                if (abandoning)
+                {
+                    hud?.HideFocusFrame();
+                    primaryConfirmBtn = PanelNavigator.FindButton(activeSubCard, "OnAbandonRunClick");
+                    cancelBtn = PanelNavigator.FindButton(activeSubCard, "CancelAbandonRun");
+                }
+                else
+                {
+                    primaryConfirmBtn = FindPauseSubCardConfirmButton(pm, activeSubCard);
+                    cancelBtn = FindPauseSubCardCancelButton(activeSubCard);
+                }
 
                 // Place [Y] and [B] tightly on BottomRight corner of Confirm / Cancel buttons on the card!
                 hud?.BeginInlineBadges();
@@ -219,6 +250,7 @@ namespace DiceomancerGamepad.Navigation
                     return;
                 }
 
+                if (abandoning) return;
                 // Default focus directly onto the primary confirm button (e.g. 回主菜单) inside the centered card
                 if (_cachedSelectableRoot != activeSubCard.transform)
                 {
@@ -232,7 +264,17 @@ namespace DiceomancerGamepad.Navigation
                     }
                 }
 
-                UpdateGenericUGUI(input, activeSubCard.transform, "确认操作", null);
+                UpdateGenericUGUI(input, activeSubCard.transform, null);
+                return;
+            }
+
+            var abandon = PmAbandonRunCardField?.GetValue(pm) as SettingCardWhichCanCenter;
+            bool canAbandon = !pm.isInMainMenu && abandon != null && abandon.gameObject.activeInHierarchy;
+            if (canAbandon && input.RBTap)
+            {
+                _sliderEditMode = false;
+                _focusedSelectable = null;
+                pm.CenterAbandonRun();
                 return;
             }
 
@@ -268,12 +310,17 @@ namespace DiceomancerGamepad.Navigation
                 return;
             }
 
-            UpdateGenericUGUI(input, pm.transform, "设置菜单", null);
+            UpdateGenericUGUI(input, pm.transform, null);
 
             // Place crisp inline badges tightly on BottomRight corner of PauseMenu functional buttons!
             hud?.BeginInlineBadges();
             if (!pm.isInMainMenu)
             {
+                if (canAbandon)
+                {
+                    var open = PanelNavigator.FindButton(abandon, "CenterAbandonRun");
+                    hud?.PlaceInlineBadgeOnTransform(open != null ? open.transform : abandon.transform, XboxIcon.RB);
+                }
                 Button exitCardBtn = ReflectionHelpers.GetPauseExitCardButton(pm);
                 if (exitCardBtn != null && exitCardBtn.gameObject.activeInHierarchy && exitCardBtn.interactable)
                 {
@@ -315,7 +362,7 @@ namespace DiceomancerGamepad.Navigation
                     }
                 }
             }
-            return buttons.Length > 0 ? buttons[0] : null;
+            return null;
         }
 
         private static Button FindPauseSubCardCancelButton(SettingCardWhichCanCenter subCard)
@@ -341,12 +388,12 @@ namespace DiceomancerGamepad.Navigation
         private static SettingCardWhichCanCenter GetActivePauseSubCard(PauseMenu pm)
         {
             var exitCard = PmExitGameCardField?.GetValue(pm) as SettingCardWhichCanCenter;
-            if (exitCard != null && CardCenterPanelField?.GetValue(exitCard) is Image exitPanel && exitPanel != null && exitPanel.gameObject.activeSelf)
+            if (exitCard != null && CardCenterPanelField?.GetValue(exitCard) is Image exitPanel && exitPanel != null && exitPanel.gameObject.activeInHierarchy)
             {
                 return exitCard;
             }
             var abandonCard = PmAbandonRunCardField?.GetValue(pm) as SettingCardWhichCanCenter;
-            if (abandonCard != null && CardCenterPanelField?.GetValue(abandonCard) is Image abandonPanel && abandonPanel != null && abandonPanel.gameObject.activeSelf)
+            if (abandonCard != null && CardCenterPanelField?.GetValue(abandonCard) is Image abandonPanel && abandonPanel != null && abandonPanel.gameObject.activeInHierarchy)
             {
                 return abandonCard;
             }
@@ -358,12 +405,12 @@ namespace DiceomancerGamepad.Navigation
             var exitCard = PmExitGameCardField?.GetValue(pm) as SettingCardWhichCanCenter;
             var abandonCard = PmAbandonRunCardField?.GetValue(pm) as SettingCardWhichCanCenter;
 
-            if (exitCard != null && CardCenterPanelField?.GetValue(exitCard) is Image exitPanel && exitPanel != null && exitPanel.gameObject.activeSelf)
+            if (exitCard != null && CardCenterPanelField?.GetValue(exitCard) is Image exitPanel && exitPanel != null && exitPanel.gameObject.activeInHierarchy)
             {
                 pm.CancelQuit();
                 return true;
             }
-            if (abandonCard != null && CardCenterPanelField?.GetValue(abandonCard) is Image abandonPanel && abandonPanel != null && abandonPanel.gameObject.activeSelf)
+            if (abandonCard != null && CardCenterPanelField?.GetValue(abandonCard) is Image abandonPanel && abandonPanel != null && abandonPanel.gameObject.activeInHierarchy)
             {
                 pm.CancelAbandonRun();
                 return true;
@@ -468,17 +515,17 @@ namespace DiceomancerGamepad.Navigation
             return !busy;
         }
 
-        private void HoverLootButton(Button button)
+        private void HoverChoiceButton(Button button)
         {
-            if (_hoveredLootButton == button) return;
+            if (_hoveredChoiceButton == button) return;
             var events = EventSystem.current;
             if (events != null)
             {
                 var data = new PointerEventData(events);
-                if (_hoveredLootButton != null) _hoveredLootButton.OnPointerExit(data);
+                if (_hoveredChoiceButton != null) _hoveredChoiceButton.OnPointerExit(data);
                 if (button != null) button.OnPointerEnter(data);
             }
-            _hoveredLootButton = button;
+            _hoveredChoiceButton = button;
         }
 
         // An opening transition may reject clicks. Keep one press for this exact
@@ -505,12 +552,12 @@ namespace DiceomancerGamepad.Navigation
             return true;
         }
 
-        public void EndLootFrame()
+        public void EndFrame()
         {
             if (_rewardFrame == Time.frameCount) return;
             _pendingReward = null;
             _choiceGroup = null;
-            HoverLootButton(null);
+            if (_storyFrame != Time.frameCount) HoverChoiceButton(null);
         }
 
         public void UpdateLoot(XboxInputState input)
@@ -545,7 +592,7 @@ namespace DiceomancerGamepad.Navigation
             if (events != null && events.currentSelectedGameObject != null)
                 events.SetSelectedGameObject(null);
             if (lootCards?.Count > 0 || lootRelics?.Count > 0)
-                HoverLootButton(null);
+                HoverChoiceButton(null);
             else
                 _choiceGroup = null;
 
@@ -673,14 +720,14 @@ namespace DiceomancerGamepad.Navigation
                 // Use vanilla Button highlight + BottomRight [A] badge (no yellow focus box!)
                 hud?.HideFocusFrame();
                 var button = current.GetComponentInChildren<Button>();
-                HoverLootButton(button);
+                HoverChoiceButton(button);
                 hud?.PlaceInlineBadgeOnTransform(current.transform, XboxIcon.A, BadgeAnchor.BottomLeft, 0f);
                 hud?.EndInlineBadges();
 
                 if (AcceptReward(input, current, busy))
                 {
                     GamepadTooltipHelper.ClearOnPageTransition();
-                    HoverLootButton(null);
+                    HoverChoiceButton(null);
                     bool bound = false;
                     if (button != null)
                     {
@@ -784,6 +831,7 @@ namespace DiceomancerGamepad.Navigation
                 {
                     GamepadTooltipHelper.ClearAllUnlocked();
                     _focusedStoreItem.OnSelect?.Invoke();
+                    return;
                 }
             }
 
@@ -949,10 +997,7 @@ namespace DiceomancerGamepad.Navigation
             if (choices.Count == 0)
             {
                 PromptHUD.Instance?.HideFocusFrame();
-                PromptHUD.Instance?.SetPrompts(
-                    new PromptEntry(XboxIcon.Y, "唯一骰子"),
-                    new PromptEntry(XboxIcon.RS, "虚拟指针")
-                );
+                GamepadTooltipHelper.Clear();
                 return;
             }
 
@@ -970,10 +1015,10 @@ namespace DiceomancerGamepad.Navigation
             // Use native StoryChoice Button highlight + BottomRight [A] badge (no yellow focus box!)
             var hud = PromptHUD.Instance;
             hud?.HideFocusFrame();
-            if (EventSystem.current != null && current.button != null && EventSystem.current.currentSelectedGameObject != current.button.gameObject)
-            {
-                EventSystem.current.SetSelectedGameObject(current.button.gameObject);
-            }
+            _storyFrame = Time.frameCount;
+            if (EventSystem.current != null && EventSystem.current.currentSelectedGameObject != null)
+                EventSystem.current.SetSelectedGameObject(null);
+            HoverChoiceButton(current.button);
             hud?.BeginInlineBadges();
             hud?.PlaceInlineBadgeOnTransform(current.transform, XboxIcon.A, BadgeAnchor.BottomLeft, 0f);
             hud?.EndInlineBadges();
@@ -982,13 +1027,14 @@ namespace DiceomancerGamepad.Navigation
             if (input.ADown || input.YDown)
             {
                 GamepadTooltipHelper.ClearAllUnlocked();
-                current.button.onClick.Invoke();
+                HoverChoiceButton(null);
+                PanelNavigator.Click(current.button);
                 _storyIdx = 0;
             }
         }
 
         // ==================== GENERIC UGUI SELECTABLES (Pause / GameOver / Popups) ====================
-        public void UpdateGenericUGUI(XboxInputState input, Transform root, string contextLabel, Action onCancel = null, bool allowYConfirmFocused = false)
+        public void UpdateGenericUGUI(XboxInputState input, Transform root, Action onCancel = null, bool allowYConfirmFocused = false)
         {
             if (onCancel != null && input.BDown)
             {
@@ -1027,16 +1073,13 @@ namespace DiceomancerGamepad.Navigation
                     }
                 }
             }
+            _cachedSelectables.RemoveAll(s => s == null || !s.isActiveAndEnabled || !s.IsInteractable());
             var selectables = _cachedSelectables;
 
             if (selectables.Count == 0)
             {
                 _sliderEditMode = false;
                 PromptHUD.Instance?.HideFocusFrame();
-                PromptHUD.Instance?.SetPrompts(
-                    new PromptEntry(XboxIcon.RS, "虚拟指针"),
-                    new PromptEntry(XboxIcon.B, "返回")
-                );
                 return;
             }
 
@@ -1141,14 +1184,6 @@ namespace DiceomancerGamepad.Navigation
                 }
             }
 
-            var prompts = new List<PromptEntry>
-            {
-                new PromptEntry(XboxIcon.DPad, contextLabel),
-                new PromptEntry(XboxIcon.A, "确认/切换")
-            };
-            if (onCancel != null) prompts.Add(new PromptEntry(XboxIcon.B, "返回"));
-            prompts.Add(new PromptEntry(XboxIcon.RS, "虚拟指针"));
-            PromptHUD.Instance?.SetPrompts(prompts.ToArray());
         }
 
         public static Vector2 GetTransformScreenPos(Transform t)

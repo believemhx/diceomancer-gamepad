@@ -65,6 +65,16 @@ namespace DiceomancerGamepad.Patches
         }
 
         [HarmonyPrefix]
+        [HarmonyPatch(typeof(RollNumberManager), "SubmitChangeRNumber")]
+        private static void BeforeNumberSubmit(RollNumberManager __instance) =>
+            QuickSLModule.TrackNumberChange(__instance, true);
+
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(RollNumberManager), "LeaveChooseRNumberMod")]
+        private static void AfterNumberSelection(RollNumberManager __instance) =>
+            QuickSLModule.TrackNumberChange(__instance, false);
+
+        [HarmonyPrefix]
         [HarmonyPatch(typeof(RollNumberManager), "Update")]
         private static bool RollNumberManager_Update_Prefix()
         {
@@ -166,6 +176,7 @@ namespace DiceomancerGamepad.Patches
         [HarmonyPatch(typeof(PauseMenu), nameof(PauseMenu.Resume))]
         private static void PauseMenu_Resume_Postfix(PauseMenu __instance)
         {
+            QuickSLModule.OnPauseClosed();
             VanillaUIInjector.OnPauseMenuHide(__instance);
         }
 

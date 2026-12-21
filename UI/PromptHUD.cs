@@ -86,6 +86,35 @@ namespace DiceomancerGamepad.UI
         // 5. Inline World/UI Key Badges
         private readonly List<InlineBadgeSlot> _inlineBadges = new List<InlineBadgeSlot>();
         private int _usedInlineBadges;
+        private RectTransform _previewBadge;
+        private Transform _previewHint;
+        private int _previewFrame;
+
+        public void MarkPreview(Transform hint)
+        {
+            _previewHint = hint;
+            _previewFrame = Time.frameCount;
+        }
+
+        private void UpdatePreviewBadge()
+        {
+            bool show = _previewFrame == Time.frameCount && _previewHint != null &&
+                _promptsVisible && ModConfig.ShowButtonPrompts.Value && Camera.main != null;
+            if (!show)
+            {
+                if (_previewBadge != null) _previewBadge.gameObject.SetActive(false);
+                return;
+            }
+            if (_previewBadge == null)
+            {
+                _previewBadge = Instantiate(_inlineBadges[0].Rect, _inlineBadges[0].Rect.parent);
+                _previewBadge.GetComponent<Image>().sprite = XboxIconFactory.GetIcon(XboxIcon.RS);
+                _previewBadge.sizeDelta = GetInlineBadgeSize(XboxIcon.RS);
+            }
+            var pos = Camera.main.WorldToScreenPoint(_previewHint.position);
+            _previewBadge.gameObject.SetActive(pos.z > 0);
+            _previewBadge.anchoredPosition = ClampBadgeToCanvas(ScreenToCanvasPoint(pos) + new Vector2(35f, 0f), _previewBadge.sizeDelta);
+        }
         private readonly Vector3[] _badgeCornersScratch = new Vector3[4];
 
         // 6. 360° Radial Hold-Charge Ring
@@ -594,15 +623,6 @@ namespace DiceomancerGamepad.UI
             }
         }
 
-        /// <summary>
-        /// Kept as a compatibility no-op for the removed bottom bar:
-        /// we no longer show a permanent bottom bar that blocks hand cards!
-        /// </summary>
-        public void SetPrompts(params PromptEntry[] entries)
-        {
-            // Intentionally do not render a bottom bar (cards live at the bottom of the screen).
-        }
-
         public void ShowLBFunctionOverlay(params PromptEntry[] entries)
         {
             _lbOverlayOpen = entries != null && entries.Length > 0;
@@ -752,6 +772,7 @@ namespace DiceomancerGamepad.UI
 
         private void LateUpdate()
         {
+            UpdatePreviewBadge();
             if (!_holdRingActive) return;
             if (_holdFrame != Time.frameCount)
             {

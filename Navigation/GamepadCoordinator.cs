@@ -47,6 +47,8 @@ namespace DiceomancerGamepad.Navigation
         private RelicHolder _lbRelicFocus;
         private float _lastErrorLogTime = -10f;
         private bool _showingMenuOrViewRing;
+        private float _homeMenuDeadline;
+        private bool _wasRolling;
 
         private const float HoldTriggerSeconds = 0.38f;
         private const float HoldRingDelay = 0.12f;
@@ -83,7 +85,7 @@ namespace DiceomancerGamepad.Navigation
                 _battleNav.CancelInterruptedHold();
                 _panels.EndFrame();
                 CardUpgradePreview.EndFrame();
-                _nonBattleNav.EndLootFrame();
+                _nonBattleNav.EndFrame();
                 if (!_input.XHeld || !IsNativeFocusControlling) _pickCardNav.StopCompare();
             }
         }
@@ -102,6 +104,11 @@ namespace DiceomancerGamepad.Navigation
 
             float dt = Time.unscaledDeltaTime;
             _input.Poll(dt);
+            if (QuickSLModule.Instance != null && QuickSLModule.Instance.IsReloading)
+            {
+                PromptHUD.Instance?.SetPromptsVisible(false);
+                return;
+            }
             if (UIManager.Instance == null || UIManager.Instance.GetUIShowingMenuState() != UIShowingMenuState.ShowCards)
                 _nonBattleNav.ResetDeckClose();
 
@@ -144,6 +151,7 @@ namespace DiceomancerGamepad.Navigation
 
             // Always update Quick SL hold combos (LB + Hold RB / LB + Hold LT)
             QuickSLModule.Instance?.UpdateGamepadHold(_input, dt);
+            if (QuickSLModule.Instance != null && QuickSLModule.Instance.IsReloading) return;
 
             // Detect real user mouse movement to hand control back gracefully
             DetectMouseVsGamepadMode();
@@ -190,6 +198,40 @@ namespace DiceomancerGamepad.Navigation
             }
             PromptHUD.Instance?.HideLBFunctionOverlay();
 
+            var pause = PauseMenu.Instance;
+            bool home = PanelNavigator.ActiveGame is SmallGames.WorldBetween.SmallGameMainMenu desk && desk.isActiveAndEnabled;
+            if (!home || pause == null || pause.isPauseMenuShowing) _homeMenuDeadline = 0;
+            else if (_input.MenuDown)
+            {
+                _input.ConsumeMenuHold();
+                _homeMenuDeadline = Time.unscaledTime + 0.75f;
+            }
+            if (_homeMenuDeadline > 0)
+            {
+                if (Time.unscaledTime >= _homeMenuDeadline)
+                {
+                    _homeMenuDeadline = 0;
+                    PromptHUD.Instance?.ShowToast("请等过场结束后再打开设置", 1f);
+                }
+                else if (Command.PlayerCommandHandler.Instance != null && !Command.PlayerCommandHandler.Instance.GetIsCommandBusy())
+                {
+                    _homeMenuDeadline = 0;
+                    var cursor = VirtualCursorModule.Instance;
+                    if (cursor != null && cursor.IsVirtualCursorActive)
+                    {
+                        cursor.SetVirtualCursorActive(false);
+                        PromptHUD.Instance?.SetVirtualCursorVisible(false, Vector2.zero);
+                    }
+                    pause.ShowPauseMenu();
+                }
+                return;
+            }
+            if (pause != null && pause.isPauseMenuShowing && _input.MenuDown)
+            {
+                _nonBattleNav.UpdatePauseMenu(_input);
+                return;
+            }
+
             // Handle Right-Stick Virtual Cursor Mode seamlessly from ANY screen
             if (HandleVirtualCursor(dt))
             {
@@ -204,12 +246,6 @@ namespace DiceomancerGamepad.Navigation
 
             if (_panels.Modal(_input)) return;
 
-            // Priority 0: 3D Dice roll skip / Dialogue / Active timing mini-games
-            if (HandleModalQuickActions())
-            {
-                return;
-            }
-
             // Priority 1: Pause Menu
             if (PauseMenu.Instance != null && PauseMenu.Instance.isPauseMenuShowing)
             {
@@ -219,6 +255,8 @@ namespace DiceomancerGamepad.Navigation
                 _nonBattleNav.UpdatePauseMenu(_input);
                 return;
             }
+
+            if (HandleModalQuickActions()) return;
 
             // Priority 2: Main Menu Scene
             if (LevelLoader.Instance == null || LevelLoader.Instance.GetCurrentLevelMode() == LevelLoader.CurrentLevelMode.MainMenu)
@@ -410,8 +448,11 @@ namespace DiceomancerGamepad.Navigation
                 return;
             }
 
-            if (uiState == UIShowingMenuState.NoUIShowing && EnergyNavigator.TryUpdate(_input))
-                return;
+            if (uiState == UIShowingMenuState.NoUIShowing)
+            {
+                if (EnergyNavigator.TryUpdate(_input)) return;
+                if (home && _panels.SmallGame(_input)) return;
+            }
 
             // Priority 7: Campaign Gameplay States
             if (WorldManager.Instance != null)
@@ -467,6 +508,12 @@ namespace DiceomancerGamepad.Navigation
             bool inGame = LevelLoader.Instance != null && LevelLoader.Instance.GetCurrentLevelMode() == LevelLoader.CurrentLevelMode.InGame;
             bool inRollNumber = RollNumberManager.Instance != null && RollNumberManager.Instance.isInChoosingNumberMode;
             bool inBattle = inGame && WorldManager.Instance != null && WorldManager.Instance.GetCampaignState() == CampaignState.InsideBattle;
+
+            if (PauseMenu.Instance != null && PauseMenu.Instance.isPauseMenuShowing)
+            {
+                ShowContextLBOverlay();
+                return true;
+            }
 
             // Show contextual on-screen badges directly on corresponding UI elements (The One Dice, SL icons, Draw/Discard piles)
             PlaceLBContextualBadges(inGame, inBattle, inRollNumber);
@@ -732,6 +779,13 @@ namespace DiceomancerGamepad.Navigation
                     new PromptEntry(XboxIcon.Menu, "Mod设置")
                 );
             }
+            else if (PauseMenu.Instance != null && PauseMenu.Instance.isPauseMenuShowing)
+            {
+                PromptHUD.Instance?.ShowLBFunctionOverlay(
+                    new PromptEntry(XboxIcon.Menu, "Mod设置"),
+                    new PromptEntry(XboxIcon.RB, "长按重开本场"),
+                    new PromptEntry(XboxIcon.LT, "长按回地图"));
+            }
             else if (inRollNumber && inBattle)
             {
                 PromptHUD.Instance?.ShowLBFunctionOverlay(
@@ -807,13 +861,6 @@ namespace DiceomancerGamepad.Navigation
             }
 
             PromptHUD.Instance?.HideFocusFrame();
-            PromptHUD.Instance?.SetPrompts(
-                new PromptEntry(XboxIcon.RS, "移动指针/拖拽"),
-                new PromptEntry(XboxIcon.A, "左键点击/按住拖拽"),
-                new PromptEntry(XboxIcon.LT, "右键"),
-                new PromptEntry(XboxIcon.View, "地图"),
-                new PromptEntry(XboxIcon.Menu, "菜单")
-            );
         }
 
         private bool HandleModalQuickActions()
@@ -829,9 +876,7 @@ namespace DiceomancerGamepad.Navigation
             if (dialogue != null && dialogue.gameObject.activeInHierarchy)
             {
                 PromptHUD.Instance?.HideFocusFrame();
-                PromptHUD.Instance?.SetPrompts(
-                    new PromptEntry(XboxIcon.A, "继续对话")
-                );
+                PanelNavigator.ShowAction(dialogue);
                 if (_input.ADown)
                 {
                     ReflectionHelpers.TryAdvanceDialogue(dialogue);
@@ -844,10 +889,6 @@ namespace DiceomancerGamepad.Navigation
             if (fishingRod != null && fishingRod.gameObject.activeInHierarchy)
             {
                 PromptHUD.Instance?.HideFocusFrame();
-                PromptHUD.Instance?.SetPrompts(
-                    new PromptEntry(XboxIcon.A, "拉杆钓鱼"),
-                    new PromptEntry(XboxIcon.RS, "虚拟指针")
-                );
                 if (_input.ADown && ReflectionHelpers.TryTriggerFishingClick(fishingRod))
                 {
                     return true;
@@ -859,11 +900,10 @@ namespace DiceomancerGamepad.Navigation
             if (circleJudge != null && circleJudge.gameObject.activeInHierarchy)
             {
                 PromptHUD.Instance?.HideFocusFrame();
-                PromptHUD.Instance?.SetPrompts(
-                    new PromptEntry(XboxIcon.A, "时机判定")
-                );
-                if (_input.ADown && ReflectionHelpers.TryTriggerCircleJudge(circleJudge))
+                if (ReflectionHelpers.IsJudgeRunning(circleJudge))
                 {
+                    PanelNavigator.ShowAction(circleJudge);
+                    if (_input.ADown) ReflectionHelpers.TryTriggerCircleJudge(circleJudge);
                     return true;
                 }
             }
@@ -875,6 +915,20 @@ namespace DiceomancerGamepad.Navigation
         {
             var vc = VirtualCursorModule.Instance;
             if (vc == null) return false;
+
+            if (!vc.IsVirtualCursorActive && (PauseMenu.Instance == null || !PauseMenu.Instance.isPauseMenuShowing))
+            {
+                var hint = ReflectionHelpers.GetPreviewHint();
+                if (hint != null)
+                {
+                    PromptHUD.Instance?.MarkPreview(hint);
+                    if (_input.RSDown)
+                    {
+                        ReflectionHelpers.CyclePreview();
+                        return false;
+                    }
+                }
+            }
 
             // Never hijack Right Stick into Virtual Cursor while actively aiming a targeted card at enemies!
             // (BattleNavigator handles Right Stick aiming cleanly so the card can always be cast.)
@@ -955,7 +1009,10 @@ namespace DiceomancerGamepad.Navigation
             sig = sig * 31 + (WorldManager.Instance != null ? (int)WorldManager.Instance.GetCampaignState() : -1);
             sig = sig * 31 + (UIManager.Instance != null ? (int)UIManager.Instance.GetUIShowingMenuState() : -1);
             sig = sig * 31 + (PickCardManager.Instance != null && PickCardManager.Instance.GetPickCardMode() ? 1 : 0);
-            sig = sig * 31 + (RollNumberManager.Instance != null && RollNumberManager.Instance.isInChoosingNumberMode ? 1 : 0);
+            bool rolling = RollNumberManager.Instance != null && RollNumberManager.Instance.isInChoosingNumberMode;
+            if (_wasRolling && !rolling) _rollNumberNav.Reset();
+            _wasRolling = rolling;
+            sig = sig * 31 + (rolling ? 1 : 0);
             sig = sig * 31 + (PauseMenu.Instance != null && PauseMenu.Instance.isPauseMenuShowing ? 1 : 0);
 
             var gm = GameManager.Instance;

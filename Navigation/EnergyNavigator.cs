@@ -14,7 +14,7 @@ namespace DiceomancerGamepad.Navigation
     internal static class EnergyNavigator
     {
         private static SubSmallGameChooseColor _panel;
-        private static Button _submit;
+        private static Button _submit, _cancel;
         private static readonly List<ChooseColorEOrbForSubGame> Orbs = new();
         private static int _index;
         private static float _readyAt;
@@ -26,6 +26,7 @@ namespace DiceomancerGamepad.Navigation
         {
             _panel = __instance;
             _submit = ___submitButton;
+            _cancel = PanelNavigator.FindButton(__instance, "LeaveSubSmallGameByCancel");
             _index = 0;
             _readyAt = Time.unscaledTime + 0.25f;
             Orbs.Clear();
@@ -42,8 +43,9 @@ namespace DiceomancerGamepad.Navigation
         {
             if (_panel != __instance) return;
             _panel = null;
-            _submit = null;
+            _submit = _cancel = null;
             Orbs.Clear();
+            PromptHUD.Instance?.ResetInlineBadges();
             ClearFocus();
         }
 
@@ -56,18 +58,36 @@ namespace DiceomancerGamepad.Navigation
 
         public static bool TryUpdate(XboxInputState input)
         {
-            if (_panel == null || !_panel.isActiveAndEnabled || Orbs.Count == 0) return false;
-            int step = input.NavPulse.x != 0 ? input.NavPulse.x : -input.NavPulse.y;
-            _index = (_index + step + Orbs.Count) % Orbs.Count;
-            var orb = Orbs[_index];
-            if (orb == null || !orb.initialized || !orb.gameObject.activeInHierarchy) return false;
-
+            if (_panel == null || !_panel.isActiveAndEnabled) return false;
             var hud = PromptHUD.Instance;
-            hud?.ShowFocusAtWorldBounds(orb.GetTooltipOwnerBounds(), orb.transform.position, new Vector2(76f, 76f));
-            GamepadTooltipHelper.Focus(orb.GetComponent<global::UI.Tooltip.TooltipTrigger>());
-            hud?.ShowModeHintBanner(new PromptEntry(XboxIcon.DPad, "选择能量"),
-                new PromptEntry(XboxIcon.A, "放入/取回"), new PromptEntry(XboxIcon.Y, "确认"),
-                new PromptEntry(XboxIcon.B, "返回"));
+            int step = input.NavPulse.x != 0 ? input.NavPulse.x : -input.NavPulse.y;
+            ChooseColorEOrbForSubGame orb = null;
+            for (int i = 0; i < Orbs.Count; i++)
+            {
+                _index = (_index + step + Orbs.Count) % Orbs.Count;
+                var candidate = Orbs[_index];
+                if (candidate != null && candidate.initialized && candidate.gameObject.activeInHierarchy)
+                {
+                    orb = candidate;
+                    break;
+                }
+                if (step == 0) step = 1;
+            }
+            if (orb != null)
+            {
+                hud?.ShowFocusAtWorldBounds(orb.GetTooltipOwnerBounds(), orb.transform.position, new Vector2(76f, 76f));
+                GamepadTooltipHelper.Focus(orb.GetComponent<global::UI.Tooltip.TooltipTrigger>());
+            }
+            else ClearFocus();
+            if (_cancel == null || !_cancel.isActiveAndEnabled)
+                _cancel = PanelNavigator.FindButton(_panel, "LeaveSubSmallGameByCancel");
+            hud?.HideModeHintBanner();
+            hud?.BeginInlineBadges();
+            if (_submit != null && _submit.isActiveAndEnabled)
+                hud?.PlaceInlineBadgeOnTransform(_submit.transform, XboxIcon.Y, BadgeAnchor.BottomRight, -4f);
+            if (_cancel != null && _cancel.isActiveAndEnabled)
+                hud?.PlaceInlineBadgeOnTransform(_cancel.transform, XboxIcon.B, BadgeAnchor.BottomRight, -4f);
+            hud?.EndInlineBadges();
 
             if (Time.unscaledTime < _readyAt) return true;
             if (input.BDown)
@@ -84,7 +104,7 @@ namespace DiceomancerGamepad.Navigation
                 }
                 else hud?.ShowToast("请先选满能量槽", 1f);
             }
-            else if (input.ADown)
+            else if (input.ADown && orb != null)
             {
                 if (orb.colorEState != ColorEState.Free)
                 {

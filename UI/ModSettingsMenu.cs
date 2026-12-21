@@ -221,13 +221,6 @@ namespace DiceomancerGamepad.UI
             }
 
             PromptHUD.Instance?.HideFocusFrame();
-            PromptHUD.Instance?.SetPrompts(
-                new PromptEntry(XboxIcon.DPadUD, "切换设置"),
-                new PromptEntry(XboxIcon.DPadLR, "拖动滑条"),
-                new PromptEntry(XboxIcon.A, "开关/确认"),
-                new PromptEntry(XboxIcon.Y, "按键预览"),
-                new PromptEntry(XboxIcon.B, "保存并关闭")
-            );
         }
 
         private void BuildUI()
@@ -495,10 +488,10 @@ namespace DiceomancerGamepad.UI
                 (XboxIcon.View, "非战斗短按直接查看完整牌库"),
                 (XboxIcon.DPad, "数字 / 路线 / 商品 / 选牌 / 图鉴"),
                 (XboxIcon.A, "修改数字 / 前往 / 购买 / 勾选卡牌"),
-                (XboxIcon.Y, "确认提交 / 解锁升级 / 战利品继续"),
-                (XboxIcon.X, "改数设置 / 休整 / 刷新 / 查原卡"),
+                (XboxIcon.Y, "出发 / 确认提交 / 解锁 / 战利品继续"),
+                (XboxIcon.X, "准备 / 改数设置 / 休整 / 刷新 / 查原卡"),
                 (XboxIcon.LS, "按下锁定 / 解锁详情悬浮窗"),
-                (XboxIcon.RS, "右摇杆呼出虚拟指针（瞄准时切敌人）")
+                (XboxIcon.RS, "按下切换衍生牌 / 推动呼出指针")
             });
 
             // Bottom return button
